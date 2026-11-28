@@ -4,6 +4,7 @@ import { err, ok, type Result } from '../../domain/result.ts';
 import { normalizeText } from '../../domain/validation.ts';
 import type { Word } from '../../domain/word.ts';
 import type { HanziDb } from '../database.ts';
+import { generateMissingCards } from './cardGeneration.ts';
 import { createCharacterRepository } from './characters.ts';
 import { createDeckRepository } from './decks.ts';
 import type { RepoError } from './errors.ts';
@@ -61,7 +62,7 @@ export function createImportRepository(db: HanziDb, deps: EntityDeps) {
      * Writes the candidates in ONE transaction: all rows are written or none (e.g. a validation
      * failure halfway rolls back earlier rows and a newly created deck).
      * State is re-checked against the database here, not trusted from the preview.
-     * Characters are rebuilt in the same transaction.
+     * Characters are rebuilt and missing cards generated in the same transaction.
      */
     async commit(
       target: DeckTarget,
@@ -116,6 +117,8 @@ export function createImportRepository(db: HanziDb, deps: EntityDeps) {
             }
 
             await characters.rebuild();
+            // New words get their cards in the same transaction (restored words keep theirs).
+            await generateMissingCards(db, deps);
             return { deckId, added, restored, updated, skipped };
           },
         );

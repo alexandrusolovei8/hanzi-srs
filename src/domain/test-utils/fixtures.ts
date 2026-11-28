@@ -1,29 +1,14 @@
-import { CardState, Grade, type Card, type CardKind, type ReviewLog } from '../card.ts';
+import { createCard, Grade, type Card, type CardKind, type ReviewLog } from '../card.ts';
 import { newEntityBase, type EntityDeps } from '../entity.ts';
 
-/** A brand-new card (FSRS "New" state, due now). Test-only until card generation lands in M4. */
+/** A brand-new card (FSRS "New" state, due now), with optional overrides. */
 export function makeCard(
   deps: EntityDeps,
   wordId: string,
   kind: CardKind = 'recognition',
   overrides: Partial<Card> = {},
 ): Card {
-  const base = newEntityBase(deps);
-  return {
-    ...base,
-    wordId,
-    kind,
-    dueAt: base.createdAt,
-    stability: 0,
-    stabilityFast: 0,
-    difficulty: 0,
-    scheduledDays: 0,
-    learningStep: 0,
-    reps: 0,
-    lapses: 0,
-    state: CardState.New,
-    ...overrides,
-  };
+  return { ...createCard(deps, wordId, kind), ...overrides };
 }
 
 export function makeReviewLog(

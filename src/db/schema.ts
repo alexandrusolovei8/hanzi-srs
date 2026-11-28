@@ -25,6 +25,16 @@ export const DB_VERSIONS: readonly DbVersion[] = [
       characters: 'hanzi',
     },
   },
+  {
+    // M4a. Index-only changes and a new table: existing rows need no upgrade.
+    version: 2,
+    stores: {
+      // [wordId+kind]: card generation checks "does this word already have a card of this kind?"
+      cards: 'id, wordId, [wordId+kind], dueAt, updatedAt',
+      // Device-local key/value state (day settings, active session, last export). Not in backups.
+      meta: 'key',
+    },
+  },
 ];
 
 export const CURRENT_DB_VERSION = DB_VERSIONS.reduce((max, v) => Math.max(max, v.version), 0);

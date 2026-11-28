@@ -4,6 +4,7 @@ import { createCardRepository } from './cards.ts';
 import { createCharacterRepository } from './characters.ts';
 import { createDeckRepository } from './decks.ts';
 import { createImportRepository } from './imports.ts';
+import { createMetaRepository } from './meta.ts';
 import { createReviewLogRepository } from './reviewLogs.ts';
 import { createWordRepository } from './words.ts';
 
@@ -18,6 +19,7 @@ export function createRepositories(db: HanziDb, deps: EntityDeps) {
     reviewLogs: createReviewLogRepository(db),
     characters: createCharacterRepository(db),
     imports: createImportRepository(db, deps),
+    meta: createMetaRepository(db),
   };
 }
 

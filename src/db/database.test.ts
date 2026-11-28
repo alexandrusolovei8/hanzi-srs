@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CURRENT_DB_VERSION, DB_VERSIONS } from './schema.ts';
 import { createTestDb } from './test-utils/testDb.ts';
 
-describe('database schema v1', () => {
+describe('database schema (current version)', () => {
   it('opens at the current version with all tables', async () => {
     const { db } = createTestDb();
     await db.open();
@@ -11,6 +11,7 @@ describe('database schema v1', () => {
       'cards',
       'characters',
       'decks',
+      'meta',
       'reviewLogs',
       'words',
     ]);
@@ -28,7 +29,8 @@ describe('database schema v1', () => {
     expect(db.characters.schema.primKey.name).toBe('hanzi');
     expect(db.words.schema.primKey.name).toBe('id');
     expect(indexes('words')).toEqual(['[deckId+hanzi]', 'deckId', 'updatedAt']);
-    expect(indexes('cards')).toEqual(['dueAt', 'updatedAt', 'wordId']);
+    expect(indexes('cards')).toEqual(['[wordId+kind]', 'dueAt', 'updatedAt', 'wordId']);
+    expect(db.meta.schema.primKey.name).toBe('key');
     expect(indexes('reviewLogs')).toEqual(['cardId', 'reviewedAt']);
     db.close();
   });
