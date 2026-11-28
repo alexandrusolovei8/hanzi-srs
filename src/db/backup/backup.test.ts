@@ -57,11 +57,18 @@ describe('backup round-trip', () => {
     const first = await exportBackup(source, deps.clock);
 
     const target = createTestDb().db;
-    const summary = unwrap(await importBackup(target, throughJson(first)));
+    const summary = unwrap(await importBackup(target, throughJson(first), fakeDeps()));
     const second = await exportBackup(target, deps.clock);
 
     expect(second).toEqual(first);
-    expect(summary).toEqual({ decks: 1, words: 2, cards: 2, reviewLogs: 1, characters: 2 });
+    expect(summary).toEqual({
+      decks: 1,
+      words: 2,
+      cards: 2,
+      reviewLogs: 1,
+      characters: 2,
+      generatedCards: 0,
+    });
     expect(await target.characters.toArray()).toEqual(await source.characters.toArray());
     expect(first.words.find((w) => w.hanzi === '再见')?.deletedAt).toBeDefined();
   });
@@ -73,7 +80,7 @@ describe('backup round-trip', () => {
 
     const { db } = createTestDb();
     await seed(db, 'old');
-    unwrap(await importBackup(db, throughJson(backup)));
+    unwrap(await importBackup(db, throughJson(backup), fakeDeps()));
 
     const ids = (await db.words.toArray()).map((w) => w.id);
     expect(ids.every((id) => id.startsWith('new-'))).toBe(true);
@@ -98,7 +105,7 @@ describe('import atomicity', () => {
     vi.spyOn(db[table], 'bulkAdd').mockRejectedValueOnce(
       new Error('QuotaExceededError (simulated)'),
     );
-    const result = await importBackup(db, throughJson(incoming));
+    const result = await importBackup(db, throughJson(incoming), fakeDeps());
 
     expect(result).toEqual({
       ok: false,
@@ -112,7 +119,7 @@ describe('import atomicity', () => {
     const { db } = createTestDb();
     const deps = await seed(db, 'old');
     const before = await exportBackup(db, deps.clock);
-    const r = await importBackup(db, { ...before, words: [{ id: 'x' }] });
+    const r = await importBackup(db, { ...before, words: [{ id: 'x' }] }, fakeDeps());
     expect(r.ok).toBe(false);
     expect(await exportBackup(db, deps.clock)).toEqual(before);
   });
@@ -126,7 +133,7 @@ describe('import errors', () => {
 
   it.each([undefined, 2, '1', 0])('rejects unsupported schemaVersion %j', async (schemaVersion) => {
     const { db } = createTestDb();
-    expect(await importBackup(db, { schemaVersion })).toEqual({
+    expect(await importBackup(db, { schemaVersion }, fakeDeps())).toEqual({
       ok: false,
       error: { kind: 'unsupported-version', found: schemaVersion, supported: 1 },
     });
@@ -134,6 +141,45 @@ describe('import errors', () => {
 
   it('rejects non-object input', async () => {
     const { db } = createTestDb();
-    expect((await importBackup(db, null)).ok).toBe(false);
+    expect((await importBackup(db, null, fakeDeps())).ok).toBe(false);
+  });
+});
+
+describe('import side effects on device-local state', () => {
+  it('clears the active session, keeps day settings / last export, and generates missing cards', async () => {
+    // A backup from before M4: one word, no cards.
+    const source = createTestDb().db;
+    const sourceRepos = createRepositories(source, fakeDeps());
+    const deck = unwrap(await sourceRepos.decks.create('HSK'));
+    unwrap(
+      await sourceRepos.words.add({
+        deckId: deck.id,
+        hanzi: '你好',
+        pinyin: 'nǐ hǎo',
+        meaning: '',
+        meaningSource: 'user',
+      }),
+    );
+    const backup = await exportBackup(source, fakeDeps().clock);
+    expect(backup.cards).toEqual([]);
+
+    const { db } = createTestDb();
+    const repos = createRepositories(db, fakeDeps());
+    await repos.meta.set('session', { startedAt: 1 });
+    await repos.meta.set('daySettings', { timeZone: 'Europe/Madrid', cutoffHour: 5 });
+    await repos.meta.set('lastExportAt', 123);
+
+    const summary = unwrap(await importBackup(db, throughJson(backup), fakeDeps()));
+
+    expect(summary.generatedCards).toBe(1);
+    expect(await repos.cards.listActive()).toEqual([
+      expect.objectContaining({ kind: 'recognition', state: CardState.New }),
+    ]);
+    expect(await repos.meta.get('session')).toBeUndefined();
+    expect(await repos.meta.get('daySettings')).toEqual({
+      timeZone: 'Europe/Madrid',
+      cutoffHour: 5,
+    });
+    expect(await repos.meta.get('lastExportAt')).toBe(123);
   });
 });

@@ -1,0 +1,208 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CardState, Grade } from '../../domain/card.ts';
+import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
+import type { ImportCandidate } from '../../domain/importCandidate.ts';
+import { DEFAULT_QUEUE_SETTINGS } from '../../domain/queue.ts';
+import { err } from '../../domain/result.ts';
+import { DEFAULT_SCHEDULER_SETTINGS, type Scheduler } from '../../domain/scheduler.ts';
+import { fakeClock, sequentialIds } from '../../domain/test-utils/fakes.ts';
+import { createRepositories } from './index.ts';
+import { createTestDb } from '../test-utils/testDb.ts';
+import { unwrap } from '../test-utils/setup.ts';
+
+const MINUTE = 60_000;
+const DAY_MS = 24 * 60 * MINUTE;
+const TZ = 'Europe/Madrid';
+// 2026-03-02 10:00 Madrid; the study day runs 04:00 → 04:00 local.
+const T0 = Date.UTC(2026, 2, 2, 9);
+
+const candidate = (hanzi: string): ImportCandidate => ({
+  hanzi,
+  pinyin: '',
+  meaning: '',
+  tags: [],
+  provided: { pinyin: false, meaning: false, tags: false },
+});
+
+async function scheduler(): Promise<Scheduler> {
+  return unwrap(await createTsFsrsSchedulerFactory()(DEFAULT_SCHEDULER_SETTINGS));
+}
+
+/** A fresh app over a (possibly existing) fake IndexedDB, sharing one clock and id sequence. */
+function openApp(shared?: ReturnType<typeof createShared>) {
+  const s = shared ?? createShared();
+  const { db } = createTestDb({ indexedDB: s.indexedDB });
+  return { ...s, db, repos: createRepositories(db, s.deps), shared: s };
+}
+
+function createShared() {
+  const { indexedDB } = createTestDb();
+  return { indexedDB, deps: { clock: fakeClock(T0), newId: sequentialIds() } };
+}
+
+async function appWithWords(...hanzi: string[]) {
+  const app = openApp();
+  unwrap(
+    await app.repos.imports.commit({ kind: 'new', name: 'HSK 1' }, hanzi.map(candidate), {
+      updateChanged: false,
+    }),
+  );
+  return app;
+}
+
+describe('ReviewRepository.rate — card and ReviewLog are saved together or not at all', () => {
+  it('saves the updated card and appends its ReviewLog', async () => {
+    const { repos, deps } = await appWithWords('你好');
+    const [card] = await repos.cards.listActive();
+    if (!card) throw new Error('setup');
+
+    deps.clock.advance(3000);
+    const updated = unwrap(await repos.review.rate(await scheduler(), card.id, Grade.Good, 2500));
+
+    expect(await repos.cards.getActive(card.id)).toEqual(updated);
+    expect(updated).toMatchObject({ state: CardState.Learning, reps: 1, lastReviewAt: T0 + 3000 });
+    const logs = await repos.reviewLogs.listByCard(card.id);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ rating: Grade.Good, durationMs: 2500, reviewedAt: T0 + 3000 });
+    expect(logs[0]?.fsrs.state).toBe(CardState.New); // pre-review snapshot
+  });
+
+  it('rolls back the card update when appending the ReviewLog fails', async () => {
+    const { repos, db } = await appWithWords('你好');
+    const [card] = await repos.cards.listActive();
+    if (!card) throw new Error('setup');
+    vi.spyOn(db.reviewLogs, 'add').mockRejectedValueOnce(new Error('QuotaExceededError'));
+
+    const result = await repos.review.rate(await scheduler(), card.id, Grade.Good, 1000);
+
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: 'write-failed', message: 'QuotaExceededError' },
+    });
+    expect(await repos.cards.getActive(card.id)).toEqual(card); // unchanged
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('writes nothing when the scheduler rejects the card or the card does not exist', async () => {
+    const { repos, db } = await appWithWords('你好');
+    const [card] = await repos.cards.listActive();
+    if (!card) throw new Error('setup');
+    const failing: Scheduler = { review: () => err({ kind: 'invalid-card', message: 'NaN' }) };
+
+    expect(await repos.review.rate(failing, card.id, Grade.Good, 1000)).toEqual({
+      ok: false,
+      error: { kind: 'scheduler', error: { kind: 'invalid-card', message: 'NaN' } },
+    });
+    expect(await repos.review.rate(failing, 'missing', Grade.Good, 1000)).toEqual({
+      ok: false,
+      error: { kind: 'not-found', id: 'missing' },
+    });
+    expect(await repos.cards.getActive(card.id)).toEqual(card);
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+});
+
+describe('review session, end to end with a simulated clock and real FSRS', () => {
+  it('import → learn three new words → they graduate → summary; resumable after closing the app', async () => {
+    const app = await appWithWords('你好', '谢谢', '朋友');
+    const fsrs = await scheduler();
+
+    // Start: three new cards, nothing else.
+    let state = await app.repos.review.load(TZ);
+    expect(state.queue.counts).toEqual({ learning: 0, review: 0, new: 3 });
+    expect(state.session.startedAt).toBe(T0);
+
+    // First pass: Good on each new card → learning, due in 10 minutes.
+    for (const card of state.queue.cards) {
+      app.deps.clock.advance(5000);
+      const next = unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Good, 4000));
+      expect(next.state).toBe(CardState.Learning);
+    }
+
+    // Nothing due right now except learning cards inside the 20-min learn-ahead window.
+    state = await app.repos.review.load(TZ);
+    expect(state.queue.counts).toEqual({ learning: 3, review: 0, new: 0 });
+
+    // The user closes the app; a new instance over the same IndexedDB resumes the same session.
+    const reopened = openApp(app.shared);
+    app.deps.clock.advance(10 * MINUTE);
+    state = await reopened.repos.review.load(TZ);
+    expect(state.session.startedAt).toBe(T0);
+    expect(state.summary.reviews).toBe(3);
+    expect(state.queue.counts.learning).toBe(3);
+
+    // Second pass: Good again → graduate to review, days away.
+    for (const card of state.queue.cards) {
+      const next = unwrap(await reopened.repos.review.rate(fsrs, card.id, Grade.Good, 3000));
+      expect(next.state).toBe(CardState.Review);
+      expect(next.dueAt - reopened.deps.clock.now()).toBeGreaterThanOrEqual(DAY_MS);
+    }
+
+    state = await reopened.repos.review.load(TZ);
+    expect(state.queue.cards).toEqual([]);
+    expect(state.queue.waitUntil).toBeUndefined();
+    expect(state.summary).toEqual({
+      reviews: 6,
+      cards: 3,
+      newCards: 3,
+      byGrade: { 1: 0, 2: 0, 3: 6, 4: 0 },
+      totalMs: 3 * 4000 + 3 * 3000,
+    });
+  });
+
+  it('Again on a review card sends it back to relearning and it is due again today', async () => {
+    const app = await appWithWords('你好');
+    const fsrs = await scheduler();
+    let [card] = (await app.repos.review.load(TZ)).queue.cards;
+    if (!card) throw new Error('setup');
+    card = unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Easy, 1000)); // → Review
+    app.deps.clock.set(card.dueAt);
+
+    const due = (await app.repos.review.load(TZ)).queue.cards;
+    expect(due.map((c) => c.id)).toEqual([card.id]);
+    const lapsed = unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Again, 1000));
+    expect(lapsed).toMatchObject({ state: CardState.Relearning, lapses: 1 });
+    expect(lapsed.dueAt - app.deps.clock.now()).toBeLessThanOrEqual(10 * MINUTE);
+  });
+
+  it('new cards per day are counted from the ReviewLog, across sessions', async () => {
+    const app = await appWithWords('一', '二', '三');
+    const fsrs = await scheduler();
+    const settings = { ...DEFAULT_QUEUE_SETTINGS, newPerDay: 2 };
+
+    const first = await app.repos.review.load(TZ, settings);
+    expect(first.queue.counts.new).toBe(2);
+    for (const card of first.queue.cards) {
+      unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Easy, 1000));
+    }
+    app.deps.clock.advance(MINUTE);
+    await app.repos.review.finishSession();
+
+    const later = await app.repos.review.load(TZ, settings);
+    expect(later.session.startedAt).toBe(app.deps.clock.now()); // a new session
+    expect(later.summary.reviews).toBe(0);
+    expect(later.queue.counts.new).toBe(0); // limit already used today
+
+    app.deps.clock.advance(DAY_MS); // next study day: the third word is offered
+    expect((await app.repos.review.load(TZ, settings)).queue.counts.new).toBe(1);
+  });
+
+  it('starts a new session when the stored one belongs to a previous study day', async () => {
+    const app = await appWithWords('你好');
+    expect((await app.repos.review.load(TZ)).session.startedAt).toBe(T0);
+    app.deps.clock.advance(DAY_MS);
+    expect((await app.repos.review.load(TZ)).session.startedAt).toBe(T0 + DAY_MS);
+  });
+
+  it('uses the stored day settings over the default time zone', async () => {
+    const app = await appWithWords('你好');
+    await app.repos.meta.set('daySettings', { timeZone: 'Asia/Shanghai', cutoffHour: 0 });
+    const state = await app.repos.review.load(TZ);
+    expect(state.day.key).toBe('2026-03-02'); // 17:00 in Shanghai
+    expect(state.day.start).toBe(Date.UTC(2026, 2, 1, 16)); // midnight Shanghai
+    expect(await app.repos.review.daySettings(TZ)).toEqual({
+      timeZone: 'Asia/Shanghai',
+      cutoffHour: 0,
+    });
+  });
+});
