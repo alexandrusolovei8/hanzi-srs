@@ -1,7 +1,7 @@
-// Card and review-log types aligned with ts-fsrs 6.0.1 (FSRS-7 DefaultScheduler), checked against its
-// type definitions without installing it. Differences on purpose: dates are epoch ms (not Date),
-// `lastReviewAt` is optional (not null), and `scheduleStatus` is not stored (derived from `state`).
-// The ts-fsrs adapter (M4) converts between both shapes. See SPEC.md §5 "FSRS alignment".
+// Card and review-log types aligned with ts-fsrs 6.0.0 (FSRS-7 DefaultScheduler; the public types are
+// identical in 6.0.1). Differences on purpose: dates are epoch ms (not Date), `lastReviewAt` is
+// optional (not null), and `scheduleStatus` is not stored (derived from `state`).
+// `fsrs/tsFsrsScheduler.ts` converts between both shapes. See SPEC.md §5 "FSRS alignment".
 import type { EntityBase } from './entity.ts';
 
 export type CardKind = 'recognition' | 'production';

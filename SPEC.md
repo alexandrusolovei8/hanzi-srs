@@ -53,12 +53,15 @@ ReviewLog { id, cardId, rating, reviewedAt, durationMs,
 
 Each new Word creates one `recognition` and one `production` card.
 
-**FSRS alignment** (checked against `ts-fsrs` 6.0.1 type definitions, 2026-11-27): field names follow ts-fsrs v6
+**FSRS alignment** (installed `ts-fsrs` 6.0.0; its resolved public types were diffed against 6.0.1 and are identical, 2026-11-28): field names follow ts-fsrs v6
 (`dueAt`, `lastReviewAt`, `scheduledDays`, `learningStep`, `stabilityFast`); model is **FSRS-7**
 (`DefaultScheduler` default). v5's `elapsed_days` no longer exists — derive it from timestamps.
 `state`: New 0 · Learning 1 · Review 2 · Relearning 3. `rating` is a Grade: Again 1 · Hard 2 · Good 3 · Easy 4
 (ts-fsrs `Manual` 0 is not used). Dates are stored as epoch ms; the M4 adapter converts to/from `Date`.
 `scheduleStatus` is not stored (derived from `state`).
+Scheduler: `src/domain/scheduler.ts` is the port; `src/domain/fsrs/tsFsrsScheduler.ts` is the only module that
+imports ts-fsrs (lazy chunk). Desired retention 0.90, fuzz on, learning steps 1m/10m with
+`allowModelOverride: false` (the FSRS-7 default `true` lets Good graduate a new card straight to Review).
 
 ### Importer contract
 
