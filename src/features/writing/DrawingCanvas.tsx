@@ -80,6 +80,9 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
     };
     const ctx = context();
     const active = activeRef.current;
+    // A stroke in progress keeps normalizing against the box it started in: update it, or the
+    // rest of the stroke would land away from the finger after a rotation.
+    if (active) activeRef.current = { ...active, box: rect };
     if (ctx) {
       redraw(
         ctx,

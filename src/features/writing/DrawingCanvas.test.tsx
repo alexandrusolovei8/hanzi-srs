@@ -201,6 +201,18 @@ describe('DrawingCanvas', () => {
     expect(strokesLabel()).toBe('Your drawing: 1 stroke');
   });
 
+  it('a resize in the middle of a stroke keeps the rest of it under the finger', () => {
+    render(<DrawingCanvas characters={1} locked={false} />);
+    fireEvent.pointerDown(canvas(), touch(1, 100, 100)); // centre of the 200 px box
+    box = { left: 0, top: 0, width: 400, height: 400 }; // rotated while drawing
+    act(() => {
+      for (const callback of resizeCallbacks) callback();
+    });
+    calls = [];
+    fireEvent.pointerMove(canvas(), touch(1, 200, 200)); // centre of the new box
+    expect(calls).toEqual(['begin', 'move 200,200', 'line 200,200', 'stroke']);
+  });
+
   it('a lost pointer capture ends the stroke like pointerup', () => {
     render(<DrawingCanvas characters={1} locked={false} />);
     fireEvent.pointerDown(canvas(), touch(1, 10, 10));
