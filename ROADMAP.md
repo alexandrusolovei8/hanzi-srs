@@ -180,7 +180,14 @@ reproduced it first. Open or deferred:
 - [ ] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
       time zone.
 
-**Status:** done 2026-11-30 on `feat/merge-import` (not merged yet). 537 tests, 99.85% line coverage. Two simulated devices merged both ways end with identical data (db test).
+Second code review (2026-11-30, whole branch): 4 important and 4 minor findings fixed, each with a test that
+reproduced it first — the merge never hides words the user did not accept in the preview (e.g. another tab), the
+screen refreshes the preview instead of leaving the user stuck, a file whose review log conflicts with a local
+one is rejected (logs are never rewritten), the card tie-break no longer looks at `createdAt` (associativity with
+damaged copies), and restoring a word picks the same duplicate the merge keeps.
+
+**Status:** done 2026-11-30, merged into `main` (local, not pushed). 571 tests, 99.85% line coverage. The
+properties pass with 10,000 runs and three seeds; breaking the word tie-break still makes them fail. Two simulated devices merged both ways end with identical data (db test).
 Manual check on iPhone (installed Home Screen app):
 
 - Merge a file exported on the desktop; then export on the phone and merge on the desktop — unverified
