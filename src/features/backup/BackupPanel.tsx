@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react';
+import { backupStatus, formatDaysAgo } from '../../domain/backupStatus.ts';
+import type { Clock } from '../../domain/clock.ts';
+import type { BackupFile, Repositories } from '../../db/repositories/index.ts';
+import { shareOrDownload, type ShareOutcome } from '../../platform/share.ts';
+
+export type ShareFile = (file: File, options: { retry: boolean }) => Promise<ShareOutcome>;
+
+interface Props {
+  readonly backup: Repositories['backup'];
+  readonly clock: Clock;
+  readonly timeZone: string;
+  readonly onRestore: () => void;
+  /** Injectable for tests; the share sheet with a download fallback by default. */
+  readonly share?: ShareFile;
+}
+
+const OUTCOME_MESSAGES: Record<Exclude<ShareOutcome, 'needs-tap'>, string> = {
+  shared: 'Backup saved.',
+  downloaded: 'Backup downloaded. Keep the file somewhere safe, like Files or iCloud Drive.',
+  cancelled: 'Export cancelled. No backup was saved.',
+};
+
+/**
+ * Export button + "Last backup" reminder (iOS can evict PWA storage, so this stays on the home
+ * screen) + the way to the restore screen.
+ */
+export function BackupPanel({
+  backup,
+  clock,
+  timeZone,
+  onRestore,
+  share = shareOrDownload,
+}: Props) {
+  const [lastExportAt, setLastExportAt] = useState<{ value: number | undefined }>();
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<BackupFile>();
+  const [message, setMessage] = useState<string>();
+
+  useEffect(() => {
+    let active = true;
+    void backup.lastExportAt().then((value) => {
+      if (active) setLastExportAt({ value });
+    });
+    return () => {
+      active = false;
+    };
+  }, [backup]);
+
+  async function deliver(file: BackupFile, retry: boolean) {
+    const outcome = await share(new File([file.json], file.name, { type: 'application/json' }), {
+      retry,
+    });
+    if (outcome === 'needs-tap') {
+      setPending(file);
+      setMessage('Backup ready. Tap "Save backup file" to choose where to keep it.');
+      return;
+    }
+    setPending(undefined);
+    if (outcome !== 'cancelled') {
+      await backup.markExported(file);
+      setLastExportAt({ value: file.exportedAt });
+    }
+    setMessage(OUTCOME_MESSAGES[outcome]);
+  }
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+    } catch {
+      setMessage('The backup could not be created. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const status = lastExportAt && backupStatus(lastExportAt.value, clock.now());
+
+  return (
+    <section
+      aria-labelledby="backup-title"
+      className={`flex w-full flex-col gap-3 rounded-xl border-2 p-4 text-left ${
+        status?.overdue ? 'border-amber-600' : 'border-neutral-300 dark:border-neutral-700'
+      }`}
+    >
+      <h2 id="backup-title" className="text-lg font-semibold">
+        Backup
+      </h2>
+      {status && (
+        <p>
+          Last backup:{' '}
+          <strong>{status.kind === 'never' ? 'never' : formatDaysAgo(status.daysAgo)}</strong>
+          {status.overdue && (
+            <span className="mt-1 block text-sm text-amber-800 dark:text-amber-300">
+              ⚠ Export a backup now: the iPhone can delete app data, and only a backup file brings
+              it back.
+            </span>
+          )}
+        </p>
+      )}
+      {pending ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void run(() => deliver(pending, true))}
+          className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+        >
+          Save backup file
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void run(async () => deliver(await backup.createFile(timeZone), false))}
+          className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+        >
+          {busy ? 'Exporting…' : 'Export backup'}
+        </button>
+      )}
+      <p role="status" aria-live="polite" className="text-sm empty:hidden">
+        {message}
+      </p>
+      <button
+        type="button"
+        onClick={onRestore}
+        className="min-h-11 touch-manipulation self-start rounded-lg underline"
+      >
+        Restore from a backup file…
+      </button>
+    </section>
+  );
+}

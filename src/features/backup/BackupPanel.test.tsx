@@ -1,0 +1,103 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { setupRepos } from '../../db/test-utils/setup.ts';
+import type { ShareOutcome } from '../../platform/share.ts';
+import { BackupPanel, type ShareFile } from './BackupPanel.tsx';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+async function renderPanel(outcomes: ShareOutcome[], lastExportDaysAgo?: number) {
+  const ctx = setupRepos();
+  if (lastExportDaysAgo !== undefined) {
+    await ctx.repos.meta.set('lastExportAt', ctx.deps.clock.now() - lastExportDaysAgo * DAY);
+  }
+  const share = vi.fn<ShareFile>(() => Promise.resolve(outcomes.shift() ?? 'shared'));
+  const onRestore = vi.fn();
+  render(
+    <BackupPanel
+      backup={ctx.repos.backup}
+      clock={ctx.deps.clock}
+      timeZone="UTC"
+      share={share}
+      onRestore={onRestore}
+    />,
+  );
+  await screen.findByText(/Last backup:/u);
+  return { ...ctx, share, onRestore, user: userEvent.setup() };
+}
+
+const exportButton = () => screen.getByRole('button', { name: 'Export backup' });
+
+describe('BackupPanel', () => {
+  it('warns when there was never a backup', async () => {
+    await renderPanel([]);
+    expect(screen.getByText('never')).toBeInTheDocument();
+    expect(screen.getByText(/Export a backup now/u)).toBeInTheDocument();
+  });
+
+  it('shows the age of the last backup and warns after 7 days', async () => {
+    await renderPanel([], 3);
+    expect(screen.getByText('3 days ago')).toBeInTheDocument();
+    expect(screen.queryByText(/Export a backup now/u)).not.toBeInTheDocument();
+  });
+
+  it('warns once 7 days have passed', async () => {
+    await renderPanel([], 7);
+    expect(screen.getByText('7 days ago')).toBeInTheDocument();
+    expect(screen.getByText(/Export a backup now/u)).toBeInTheDocument();
+  });
+
+  it('shares a dated JSON file and records the export', async () => {
+    const { user, share, repos, deps } = await renderPanel(['shared']);
+    await user.click(exportButton());
+    expect(await screen.findByText('Backup saved.')).toBeInTheDocument();
+    const [file, options] = share.mock.calls[0] ?? [];
+    expect(file?.name).toBe('hanzi-srs-backup-2026-01-01.json');
+    expect(file?.type).toBe('application/json');
+    expect(options).toEqual({ retry: false });
+    expect(await repos.backup.lastExportAt()).toBe(deps.clock.now());
+    expect(screen.getByText('today')).toBeInTheDocument();
+  });
+
+  it('records a download fallback too', async () => {
+    const { user, repos } = await renderPanel(['downloaded']);
+    await user.click(exportButton());
+    expect(await screen.findByText(/Backup downloaded/u)).toBeInTheDocument();
+    expect(await repos.backup.lastExportAt()).toBeDefined();
+  });
+
+  it('does not record a cancelled share', async () => {
+    const { user, repos } = await renderPanel(['cancelled']);
+    await user.click(exportButton());
+    expect(await screen.findByText(/Export cancelled/u)).toBeInTheDocument();
+    expect(await repos.backup.lastExportAt()).toBeUndefined();
+    expect(screen.getByText('never')).toBeInTheDocument();
+  });
+
+  it('asks for a second tap when the browser needs a fresh gesture, then retries', async () => {
+    const { user, share, repos } = await renderPanel(['needs-tap', 'shared']);
+    await user.click(exportButton());
+    await user.click(await screen.findByRole('button', { name: 'Save backup file' }));
+    expect(await screen.findByText('Backup saved.')).toBeInTheDocument();
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(share.mock.calls[1]?.[1]).toEqual({ retry: true });
+    expect(await repos.backup.lastExportAt()).toBeDefined();
+  });
+
+  it('reports a failed export', async () => {
+    const { user, repos } = await renderPanel([]);
+    vi.spyOn(repos.backup, 'createFile').mockRejectedValue(new Error('boom'));
+    await user.click(exportButton());
+    expect(await screen.findByText(/could not be created/u)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(exportButton()).toBeEnabled();
+    });
+  });
+
+  it('opens the restore screen', async () => {
+    const { user, onRestore } = await renderPanel([]);
+    await user.click(screen.getByRole('button', { name: /Restore from a backup file/u }));
+    expect(onRestore).toHaveBeenCalledOnce();
+  });
+});

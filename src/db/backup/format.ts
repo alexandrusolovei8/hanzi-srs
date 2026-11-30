@@ -24,7 +24,12 @@ export interface BackupIssue {
   readonly message: string;
 }
 
+/** Upper bound for a backup file read from disk (untrusted input). ~100k review logs fit in 50 MB. */
+export const BACKUP_MAX_FILE_BYTES = 50 * 1024 * 1024;
+
 export type BackupError =
+  | { readonly kind: 'file-too-large'; readonly bytes: number; readonly maxBytes: number }
+  | { readonly kind: 'not-utf8' }
   | { readonly kind: 'invalid-json'; readonly message: string }
   | { readonly kind: 'unsupported-version'; readonly found: unknown; readonly supported: number }
   | { readonly kind: 'invalid'; readonly issues: readonly BackupIssue[] }
