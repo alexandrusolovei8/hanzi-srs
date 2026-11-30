@@ -162,11 +162,16 @@ Branch `feat/merge-import`. Rules decided 2026-11-30 (SPEC §5 "Merge").
 Code review of the merge (2026-11-30): findings 3, 4, 5, 6, 7, 8, 9, 11 and 12 fixed, each with a test that
 reproduced it first. Open or deferred:
 
-- [ ] Findings 1+2 — which duplicate word survives a merge. Today the most recently changed copy wins, so a newer
-      deleted or never-reviewed copy can hide the studied one and its progress. Choosing by review progress breaks
-      associativity: a duplicate deactivated by a merge is stored as deleted, and if it later wins (reviewed on a
-      device that had not seen the merge) it carries a deletion the user never made. Decision pending (options:
-      store the merge-derived deactivation in its own field, ignored by the join — needs backup format v2).
+- [x] Findings 1+2 — decided 2026-11-30 (option 3): the rule stays (most recently changed copy, then id); the
+      preview lists studied words a duplicate deactivates and active words a newer deleted copy hides, and asks for
+      an extra confirmation. The merge screen tells to import a CSV on one device only. Limitation and minimal
+      counterexample in SPEC §5 "Merge".
+- [ ] Future improvement (needs backup format v2): store the merge-derived deactivation of a duplicate word in its
+      own field (`Word.supersededBy?: string`, recomputed by normalization and ignored by the join, like the derived
+      `deletedAt` of cards), so `deletedAt` is only ever the user's. Then the surviving duplicate can be chosen by
+      review progress (latest review of the word, then `updatedAt`, id) while staying associative. Needs:
+      `BACKUP_SCHEMA_VERSION` 2 + migration step + validator, word readers using "active = no `deletedAt` and no
+      `supersededBy`", the property tests at 10,000 runs with three seeds, and the sabotage check.
 - [ ] Finding 10 (deferred): memory on iPhone with a backup near the 50 MB limit — the file text is kept in state
       and parsed twice (preview and merge), and the transaction holds the local data, its snapshot and the plan.
       Deferred because it needs measuring on a real device first (no data near that size yet, ~100k logs fit in

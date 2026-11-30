@@ -163,6 +163,19 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
    - **Duplicate words** (same `deckId` + `hanzi`, different ids — the same word added on both devices): the member
      with the greatest (`updatedAt`, id) wins; the others are deleted. A loser's own edits are lost; the review logs
      of its cards are kept.
+     **Known limitation:** the rule ignores review progress, so a newer copy that was never reviewed (e.g. the same
+     CSV imported on both devices) makes the studied copy and its progress inactive, and a newer _deleted_ copy hides
+     an active word on both devices. The preview lists both cases and asks for an extra confirmation; importing a
+     CSV on one device only avoids them.
+     **Why not choose by progress (yet):** a loser is stored with `deletedAt = updatedAt`, the same field a user
+     deletion uses. With (`updatedAt`, id) a loser can never win again, so that is harmless. With a progress-based
+     order it can (it gets reviewed on a device that has not seen the merge) and then carries a deletion the user
+     never made, which breaks associativity. Minimal counterexample (found by the property tests; w1 and w2 are
+     the same deck + hanzi): A = w1 with a review at t=2; B = w1 without cards; C = w2 with a review at t=1.
+     (A·B)·C keeps w1. In A·(B·C), B·C makes w1 the loser (stored deleted, same `updatedAt`), that version beats
+     A's active w1 on the tie, w1 then wins the group by its review but is deleted, so the word disappears. The
+     fix — storing the merge-derived deactivation in its own field (`supersededBy`) that the join ignores — needs
+     backup format v2 (ROADMAP).
    - **Card activity is derived:** a card is active iff its word is active and it is the winner among the cards of
      the same word and kind (greatest FSRS order, then id). Duplicate cards appear when both devices generated the
      production card of a word on their own.
@@ -176,8 +189,10 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
 - **Preview** (writes nothing): per table what is added, updated, restored, deleted or unchanged; new and
   conflicting review logs; words deleted by a deck cascade; duplicate words and cards found; cards that become
   inactive; cards reviewed on both devices since they last synced (each side has logs of the card the other lacks),
-  whose older state is replaced by the latest review; and a warning when any row has `updatedAt` more than 24 h
-  ahead of this device's clock (it would win every later merge).
+  whose older state is replaced by the latest review; words that would disappear because of a duplicate — studied
+  words a newer copy deactivates, and active words a newer deleted copy hides (count and up to 10 hanzi; merging
+  then needs an extra confirmation); and a warning when any row has `updatedAt` more than 24 h ahead of this
+  device's clock (it would win every later merge).
 - **Apply:** one transaction. It recomputes the merge from the current data, saves a **pre-merge snapshot** of all
   data in `meta` (`preMerge`), writes only the changed rows, rebuilds `characters`, clears the review session and
   generates missing cards. `meta` itself is not merged. If the snapshot does not fit (storage quota), nothing is
