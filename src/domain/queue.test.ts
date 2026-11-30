@@ -160,3 +160,18 @@ describe('countNewIntroduced (from the append-only ReviewLog)', () => {
     expect(countNewIntroduced([], DAY)).toBe(0);
   });
 });
+
+describe('countNewIntroduced with merged duplicates', () => {
+  it('counts two cards of the same word and kind once when the lookup knows them', () => {
+    const deps = fakeDeps();
+    // Both devices introduced their own production card of w1 today; a merge kept one.
+    const mine = card(CardState.New, NOW, { wordId: 'w1', kind: 'production' });
+    const theirs = card(CardState.New, NOW, { wordId: 'w1', kind: 'production' });
+    const other = card(CardState.New, NOW, { wordId: 'w1', kind: 'recognition' });
+    const logs = [mine, theirs, other].map((c) => makeReviewLog(deps, c, { reviewedAt: NOW }));
+    const lookup = new Map([mine, theirs, other].map((c) => [c.id, c]));
+    expect(countNewIntroduced(logs, DAY, lookup)).toBe(2);
+    // Without the lookup every card id stands for itself.
+    expect(countNewIntroduced(logs, DAY)).toBe(3);
+  });
+});

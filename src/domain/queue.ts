@@ -1,7 +1,7 @@
 // Which card to show next. Pure: given the active cards, the time and the study day, it returns the
 // ordered queue. The review screen recomputes it from the database after every rating, so closing
 // the app mid-session loses nothing (the session state IS the database).
-import { CardState, type Card, type ReviewLog } from './card.ts';
+import { CardState, logGroupKey, type Card, type CardLookup, type ReviewLog } from './card.ts';
 import type { StudyDay } from './day.ts';
 
 export interface QueueSettings {
@@ -103,18 +103,23 @@ function interleave(reviews: readonly Card[], fresh: readonly Card[], setting: n
 
 /**
  * New cards introduced in a study day, counted from the append-only ReviewLog (not from card
- * state, which changes): a log whose pre-review snapshot is New, one per card.
+ * state, which changes): a log whose pre-review snapshot is New, one per card — per word and kind
+ * when the lookup knows the card, so two merged duplicates introduced on two devices count once.
  */
-export function countNewIntroduced(logs: readonly ReviewLog[], day: StudyDay): number {
-  const ids = new Set<string>();
+export function countNewIntroduced(
+  logs: readonly ReviewLog[],
+  day: StudyDay,
+  lookup: CardLookup = new Map(),
+): number {
+  const keys = new Set<string>();
   for (const log of logs) {
     if (
       log.fsrs.state === CardState.New &&
       log.reviewedAt >= day.start &&
       log.reviewedAt < day.end
     ) {
-      ids.add(log.cardId);
+      keys.add(logGroupKey(log, lookup));
     }
   }
-  return ids.size;
+  return keys.size;
 }

@@ -214,3 +214,23 @@ describe('queueCandidates — one card per word per study day', () => {
     expect(queueCandidates({ cards: [r, p], wordById: words, logs: [], day: DAY })).toEqual([r]);
   });
 });
+
+describe('queueCandidates — logs of a duplicate deactivated by a merge', () => {
+  it('count for the active card of the same word and kind', () => {
+    const f = fixture();
+    f.addWord('w1', '你好');
+    const r = f.card('w1', 'recognition', { state: CardState.Review });
+    const p = f.card('w1', 'production', { state: CardState.Review });
+    // The other device's production card of w1, inactive after the merge, rated today.
+    const duplicate = f.card('w1', 'production', { state: CardState.Review, deletedAt: 1 });
+    const logs = [makeReviewLog(f.deps, duplicate, { reviewedAt: T0 })];
+    const lookup = new Map([r, p, duplicate].map((c) => [c.id, c]));
+
+    // p counts as shown today (kept); its sibling r waits until tomorrow.
+    expect(queueCandidates({ cards: [r, p], wordById: f.words, logs, day: DAY, lookup })).toEqual([
+      p,
+    ]);
+    // Without the lookup the log's card is unknown and holds nothing.
+    expect(queueCandidates({ cards: [r, p], wordById: f.words, logs, day: DAY })).toEqual([r, p]);
+  });
+});

@@ -6,7 +6,7 @@
 // Phase 2 normalizes the joined data: deck cascade, duplicate words, derived card activity. Every
 // value phase 2 writes is a function of fields phase 1 compares, so normalizing never changes the
 // outcome of a later join.
-import type { Card, ReviewLog } from './card.ts';
+import { cardGroupKey, type Card, type ReviewLog } from './card.ts';
 import type { Deck } from './deck.ts';
 import { isDeleted, type EntityBase } from './entity.ts';
 import type { Word } from './word.ts';
@@ -116,11 +116,6 @@ function joinCards(a: Card, b: Card): Card {
     createdAt: Math.min(a.createdAt, b.createdAt),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   };
-}
-
-/** Key of the cards that count as "the same card": one card per word and kind. */
-export function cardGroupKey(card: Pick<Card, 'wordId' | 'kind'>): string {
-  return `${card.wordId}\u0000${card.kind}`;
 }
 
 const wordGroupKey = (w: Word) => `${w.deckId}\u0000${w.hanzi}`;

@@ -1,4 +1,4 @@
-import type { Card, Grade, ReviewLog } from '../../domain/card.ts';
+import type { Card, CardLookup, Grade, ReviewLog } from '../../domain/card.ts';
 import type { Deck } from '../../domain/deck.ts';
 import {
   DEFAULT_CUTOFF_HOUR,
@@ -105,6 +105,12 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       db.cards.filter((c) => !isDeleted(c)).toArray(),
       db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
     ]);
+    // The cards today's logs belong to, inactive ones included: a duplicate deactivated by a merge
+    // keeps its logs, and they count for the active card of the same word and kind.
+    const logCards = await db.cards.bulkGet([...new Set(todayLogs.map((l) => l.cardId))]);
+    const lookup: CardLookup = new Map(
+      logCards.filter((c): c is Card => c !== undefined).map((c) => [c.id, c]),
+    );
     // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
     // (e.g. a hand-edited backup): a card is never shown without its word.
     const wordById = new Map(words.map((w) => [w.id, w]));
@@ -114,18 +120,19 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       wordById,
       logs: todayLogs,
       day,
+      lookup,
     });
     const queue = buildQueue({
       cards,
       now,
       day,
-      newIntroducedToday: countNewIntroduced(todayLogs, day),
+      newIntroducedToday: countNewIntroduced(todayLogs, day, lookup),
       settings,
     });
     const first = queue.cards[0];
     const word = first && wordById.get(first.wordId);
     const current = first && word ? { card: first, word } : undefined;
-    return { queue, current, todayLogs };
+    return { queue, current, todayLogs, lookup };
   }
 
   const sinceStart = (logs: readonly ReviewLog[], session: ReviewSession) =>
@@ -145,8 +152,8 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
         const day = studyDay(now, await daySettings(defaultTimeZone));
         const session = await currentSession(day, now);
         const topic = await readTopic(db, { clearStale: true });
-        const { queue, current, todayLogs } = await readQueue(now, day, settings, topic);
-        const summary = summarizeSession(sinceStart(todayLogs, session));
+        const { queue, current, todayLogs, lookup } = await readQueue(now, day, settings, topic);
+        const summary = summarizeSession(sinceStart(todayLogs, session), lookup);
         return { day, topic, session, queue, current, summary };
       });
     },

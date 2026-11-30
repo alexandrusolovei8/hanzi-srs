@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CardState, Grade, type Card } from './card.ts';
+import { cardGroupKey, CardState, Grade, type Card } from './card.ts';
 import type { Deck } from './deck.ts';
 import {
   canonicalJson,
-  cardGroupKey,
   countFutureRows,
   FUTURE_TOLERANCE_MS,
   mergeData,

@@ -1,6 +1,6 @@
 // Production (writing) cards: pinyin + meaning → write the hanzi by hand, then self-assess.
 // Which words get one, and which cards may enter today's queue. Pure.
-import { CardState, type Card, type ReviewLog } from './card.ts';
+import { cardGroupKey, CardState, type Card, type CardLookup, type ReviewLog } from './card.ts';
 import type { StudyDay } from './day.ts';
 import type { Word } from './word.ts';
 
@@ -58,6 +58,11 @@ export interface QueueCandidatesInput {
   /** ReviewLogs of the study day (others are ignored). */
   readonly logs: readonly ReviewLog[];
   readonly day: StudyDay;
+  /**
+   * The cards the logs belong to, inactive ones included (a merged duplicate keeps its logs).
+   * Defaults to `cards`.
+   */
+  readonly lookup?: CardLookup;
 }
 
 /**
@@ -70,26 +75,29 @@ export interface QueueCandidatesInput {
  */
 export function queueCandidates(input: QueueCandidatesInput): Card[] {
   const { cards, wordById, logs, day } = input;
-  const cardById = new Map(cards.map((c) => [c.id, c]));
+  const lookup: CardLookup = input.lookup ?? new Map(cards.map((c) => [c.id, c]));
 
+  // Grouped by word + kind (cardGroupKey), not by card id: a log of a merged duplicate counts as
+  // a log of the active card of the same word and kind.
   const shownToday = new Set<string>();
-  for (const log of logs) {
-    if (log.reviewedAt >= day.start && log.reviewedAt < day.end) shownToday.add(log.cardId);
-  }
-  /** wordId → ids of its cards shown today. */
+  /** wordId → group keys of its cards shown today. */
   const shownByWord = new Map<string, Set<string>>();
-  for (const cardId of shownToday) {
-    const card = cardById.get(cardId);
-    if (!card) continue;
-    const ids = shownByWord.get(card.wordId) ?? new Set<string>();
-    ids.add(cardId);
-    shownByWord.set(card.wordId, ids);
+  for (const log of logs) {
+    if (log.reviewedAt < day.start || log.reviewedAt >= day.end) continue;
+    const ref = lookup.get(log.cardId);
+    if (!ref) continue;
+    const key = cardGroupKey(ref);
+    shownToday.add(key);
+    const keys = shownByWord.get(ref.wordId) ?? new Set<string>();
+    keys.add(key);
+    shownByWord.set(ref.wordId, keys);
   }
 
   return eligibleCards(cards, wordById).filter((card) => {
+    const key = cardGroupKey(card);
     const shown = shownByWord.get(card.wordId);
-    const siblingShown = shown !== undefined && [...shown].some((id) => id !== card.id);
+    const siblingShown = shown !== undefined && [...shown].some((k) => k !== key);
     const inSteps = card.state === CardState.Learning || card.state === CardState.Relearning;
-    return !siblingShown || shownToday.has(card.id) || inSteps;
+    return !siblingShown || shownToday.has(key) || inSteps;
   });
 }
