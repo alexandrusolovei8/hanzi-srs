@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { readBackupFile } from '../../db/backup/backup.ts';
 import { describeBackupError } from '../../db/backup/messages.ts';
-import type { TableChanges } from '../../domain/merge.ts';
+import type { ChangesSince, TableChanges } from '../../domain/merge.ts';
 import type {
   MergePreview,
   MergeSummary,
@@ -85,6 +85,19 @@ function warningsOf(preview: MergePreview): string[] {
     );
   }
   return list;
+}
+
+/** "Changes made since the merge will be lost: 3 reviews, 2 words added or changed." */
+function describeChangesSince(c: ChangesSince): string {
+  const parts = [
+    c.reviews > 0 ? plural(c.reviews, 'review') : '',
+    c.words > 0 ? plural(c.words, 'word') : '',
+    c.cards > 0 ? plural(c.cards, 'card') : '',
+    c.decks > 0 ? plural(c.decks, 'deck') : '',
+  ].filter((p) => p !== '');
+  return parts.length > 0
+    ? `Changes made since the merge will be lost: ${parts.join(', ')} added or changed.`
+    : 'Nothing was changed since the merge.';
 }
 
 function ChangeList({ changes }: { readonly changes: MergeSummary['changes'] }) {
@@ -190,6 +203,14 @@ export default function MergeScreen({
       }
       setState({ step: 'choose' });
       setMessage('Merge undone: the data is back as it was before the merge.');
+    });
+
+  const handleDiscard = () =>
+    run(async () => {
+      await backup.discardUndo();
+      setUndoAsked(false);
+      setUndoVersion((n) => n + 1);
+      setMessage('Undo copy discarded: the merge can no longer be undone.');
     });
 
   const handleSaveCopy = (retry: boolean) =>
@@ -368,13 +389,19 @@ export default function MergeScreen({
           >
             Save pre-merge copy
           </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDiscard()}
+            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+          >
+            Discard undo copy
+          </button>
           {undoAsked ? (
             <div role="alert" className="flex flex-col gap-3">
               <p className="font-semibold">
-                Undoing brings back the data as it was before the merge.
-                {undo.reviewsSince > 0
-                  ? ` ${plural(undo.reviewsSince, 'review')} made since the merge will be discarded.`
-                  : ' No reviews were made since the merge.'}
+                Undoing brings back the data as it was before the merge.{' '}
+                {describeChangesSince(undo.changesSince)}
               </p>
               <button
                 type="button"

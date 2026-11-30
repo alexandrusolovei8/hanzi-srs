@@ -186,8 +186,11 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
   fails it (e.g. damage left by an older bug), the preview says "Undo merge" will not be available and merging needs
   a second, explicit confirmation; such a merge drops any older snapshot.
 - **Undo merge** replaces all data with the snapshot. It is offered only while the snapshot exists, and first says
-  how many reviews made after the merge (`reviewedAt` later than the snapshot) will be discarded. Only the latest
-  snapshot is kept; it can also be saved as a file. The snapshot lives in the app storage, so if iOS evicts it, it
+  what would be lost: everything changed on this device since the merge — reviews, words, cards and decks added or
+  changed — found by comparing the current data with a fingerprint of the data right after the merge (`updatedAt`
+  per id, ids of review logs), not by dates, so reviews merged in from a device whose clock runs ahead do not count.
+  Only the latest snapshot is kept; it can be saved as a file or discarded ("Discard undo copy") to free its
+  storage. It does not expire on its own. The snapshot lives in the app storage, so if iOS evicts it, it
   is gone too — the merged file and exported backups still exist outside the app.
 
 ## 6. Dictionary _(future version)_

@@ -325,6 +325,53 @@ export function planMerge(local: SyncData, incoming: SyncData): MergePlan {
   };
 }
 
+/**
+ * What the data looked like right after a merge, compactly: `updatedAt` per id (every change made
+ * by the app bumps it) and the ids of the append-only review logs. Undo compares against it.
+ */
+export interface DataFingerprint {
+  readonly decks: readonly (readonly [string, number])[];
+  readonly words: readonly (readonly [string, number])[];
+  readonly cards: readonly (readonly [string, number])[];
+  readonly reviewLogs: readonly string[];
+}
+
+export function fingerprint(data: SyncData): DataFingerprint {
+  const pairs = (rows: readonly EntityBase[]) => rows.map((r) => [r.id, r.updatedAt] as const);
+  return {
+    decks: pairs(data.decks),
+    words: pairs(data.words),
+    cards: pairs(data.cards),
+    reviewLogs: data.reviewLogs.map((l) => l.id),
+  };
+}
+
+export interface ChangesSince {
+  /** Rows added or changed (decks, words, cards) and review logs added since the fingerprint. */
+  readonly decks: number;
+  readonly words: number;
+  readonly cards: number;
+  readonly reviews: number;
+}
+
+/** What changed in `current` since `before` was taken (what undoing the merge would discard). */
+export function changesSince(before: DataFingerprint, current: SyncData): ChangesSince {
+  const changed = (
+    pairs: readonly (readonly [string, number])[],
+    rows: readonly EntityBase[],
+  ): number => {
+    const known = new Map(pairs);
+    return rows.filter((r) => known.get(r.id) !== r.updatedAt).length;
+  };
+  const logs = new Set(before.reviewLogs);
+  return {
+    decks: changed(before.decks, current.decks),
+    words: changed(before.words, current.words),
+    cards: changed(before.cards, current.cards),
+    reviews: current.reviewLogs.filter((l) => !logs.has(l.id)).length,
+  };
+}
+
 /** A row more than this far ahead of the clock would win every later merge. */
 export const FUTURE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 

@@ -11,6 +11,7 @@ import {
 } from '../backup/backup.ts';
 import type { BackupError } from '../backup/format.ts';
 import {
+  discardUndo,
   mergeBackup,
   preMergeBackup,
   previewMerge,
@@ -99,6 +100,11 @@ export function createBackupRepository(db: HanziDb, deps: EntityDeps) {
     /** Present only while the pre-merge snapshot exists. */
     undoInfo(): Promise<UndoInfo | undefined> {
       return undoInfo(db);
+    },
+
+    /** Frees the pre-merge copy; "Undo merge" is no longer offered. */
+    discardUndo(): Promise<void> {
+      return discardUndo(db);
     },
 
     undoMerge(): Promise<Result<ImportSummary, BackupError>> {

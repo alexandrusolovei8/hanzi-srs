@@ -278,9 +278,11 @@ describe('undo merge', () => {
     await addWords(phone, '再见');
     const before = await dataOf(desktop);
     unwrap(await desktop.repos.backup.merge(await fileOf(phone)));
-    expect(await desktop.repos.backup.undoInfo()).toEqual({ takenAt: T0, reviewsSince: 0 });
+    const none = { decks: 0, words: 0, cards: 0, reviews: 0 };
+    expect(await desktop.repos.backup.undoInfo()).toEqual({ takenAt: T0, changesSince: none });
 
-    // Reviews after the merge; a merged-in log from before the merge does not count.
+    // Changes after the merge: two reviews (each changes its card), and a log added by hand (e.g.
+    // by another tab) also counts, whatever its date.
     await rateFirst(desktop, 'recognition', '再见');
     await rateFirst(desktop, 'recognition', '你好');
     const card = (await desktop.repos.cards.listActive())[0];
@@ -288,7 +290,11 @@ describe('undo merge', () => {
     await desktop.db.reviewLogs.add(
       makeReviewLog(desktop.deps, card, { id: 'old', reviewedAt: T0 - HOUR }),
     );
-    expect((await desktop.repos.backup.undoInfo())?.reviewsSince).toBe(2);
+    expect((await desktop.repos.backup.undoInfo())?.changesSince).toEqual({
+      ...none,
+      cards: 2,
+      reviews: 3,
+    });
 
     unwrap(await desktop.repos.backup.undoMerge());
 
@@ -298,6 +304,16 @@ describe('undo merge', () => {
       ok: false,
       error: { kind: 'no-snapshot' },
     });
+  });
+
+  it('does not count reviews that came with the merge (another device clock ahead)', async () => {
+    const { desktop, phone } = await twoDevices();
+    phone.deps.clock.set(desktop.deps.clock.now() + 2 * HOUR); // the phone clock runs ahead
+    await rateFirst(phone, 'recognition', '你好');
+    await rateFirst(phone, 'recognition', '谢谢');
+    unwrap(await desktop.repos.backup.merge(await fileOf(phone)));
+
+    expect((await desktop.repos.backup.undoInfo())?.changesSince.reviews).toBe(0);
   });
 
   it('offers the snapshot as a file while it exists', async () => {
@@ -319,7 +335,11 @@ describe('undo merge', () => {
 
   it('reports a damaged snapshot instead of restoring it', async () => {
     const { desktop } = await twoDevices();
-    await desktop.repos.meta.set('preMerge', { takenAt: T0, backup: { schemaVersion: 1 } });
+    await desktop.repos.meta.set('preMerge', {
+      takenAt: T0,
+      backup: { schemaVersion: 1 },
+      after: { decks: [], words: [], cards: [], reviewLogs: [] },
+    });
     const before = await dataOf(desktop);
     expect(await desktop.repos.backup.undoMerge()).toMatchObject({
       ok: false,

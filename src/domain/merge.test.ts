@@ -3,7 +3,9 @@ import { cardGroupKey, CardState, Grade, type Card } from './card.ts';
 import type { Deck } from './deck.ts';
 import {
   canonicalJson,
+  changesSince,
   countFutureRows,
+  fingerprint,
   FUTURE_TOLERANCE_MS,
   mergeData,
   planMerge,
@@ -355,6 +357,23 @@ describe('planMerge', () => {
     expect(plan.changes.words.unchanged).toBe(1);
     expect(plan.writes.words).toHaveLength(1);
     expect(plan.changes.reviewLogsAdded).toBe(1);
+  });
+});
+
+describe('changesSince', () => {
+  it('counts rows added or changed and logs added since the fingerprint, by id', () => {
+    const c = card('c1', 'w1');
+    const after = base();
+    const fp = fingerprint(after);
+    expect(changesSince(fp, after)).toEqual({ decks: 0, words: 0, cards: 0, reviews: 0 });
+
+    const later = data({
+      decks: [deck('d1', { name: 'renamed', updatedAt: T0 + 5 })],
+      words: [word('w1'), word('w2', { hanzi: '二' })],
+      cards: [reviewed(c, T0 + 9, 1)],
+      reviewLogs: [makeReviewLog(deps, c, { id: 'l1', reviewedAt: T0 - 1 })],
+    });
+    expect(changesSince(fp, later)).toEqual({ decks: 1, words: 1, cards: 1, reviews: 1 });
   });
 });
 

@@ -2,7 +2,15 @@
 // validation as Restore; the merge itself is the pure `planMerge` from the domain.
 import type { Clock } from '../../domain/clock.ts';
 import type { EntityDeps } from '../../domain/entity.ts';
-import { countFutureRows, planMerge, type MergePlan, type SyncData } from '../../domain/merge.ts';
+import {
+  changesSince,
+  countFutureRows,
+  fingerprint,
+  planMerge,
+  type ChangesSince,
+  type MergePlan,
+  type SyncData,
+} from '../../domain/merge.ts';
 import type { PreMergeSnapshot } from '../../domain/meta.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
 import type { HanziDb } from '../database.ts';
@@ -119,13 +127,8 @@ export async function mergeBackup(
 
         const takenAt = deps.clock.now();
         const backup = snapshotOf(local, takenAt);
-        if (validateBackup(backup).ok) {
-          const snapshot: PreMergeSnapshot = { takenAt, backup };
-          await db.meta.put({ key: 'preMerge', value: snapshot });
-        } else if (options.withoutUndo === true) {
-          // An older snapshot would undo this merge too, and everything since: drop it.
-          await db.meta.delete('preMerge');
-        } else {
+        const keepSnapshot = validateBackup(backup).ok;
+        if (!keepSnapshot && options.withoutUndo !== true) {
           return err({ kind: 'undo-unavailable' } as const);
         }
 
@@ -136,6 +139,16 @@ export async function mergeBackup(
         await rebuildCharacters(db, plan.merged.words);
         await db.meta.delete('session');
         const generatedCards = await generateMissingCards(db, deps);
+        if (keepSnapshot) {
+          // Saved last, with the fingerprint of the merged data; if it does not fit (quota), the
+          // whole transaction aborts and nothing is applied.
+          const after = fingerprint(await readSyncData(db));
+          const snapshot: PreMergeSnapshot = { takenAt, backup, after };
+          await db.meta.put({ key: 'preMerge', value: snapshot });
+        } else {
+          // An older snapshot would undo this merge too, and everything since: drop it.
+          await db.meta.delete('preMerge');
+        }
         return ok({ ...summary, applied: true, generatedCards });
       },
     );
@@ -150,18 +163,26 @@ function readSnapshot(db: HanziDb): Promise<PreMergeSnapshot | undefined> {
 
 export interface UndoInfo {
   readonly takenAt: number;
-  /** Reviews made after the merge (`reviewedAt` later than the snapshot): undoing discards them. */
-  readonly reviewsSince: number;
+  /**
+   * Everything changed on this device since the merge (current data compared with the data right
+   * after it, not by timestamps): undoing discards it.
+   */
+  readonly changesSince: ChangesSince;
 }
 
 /** Whether a merge can be undone, and what undoing it would discard. */
 export async function undoInfo(db: HanziDb): Promise<UndoInfo | undefined> {
-  return db.transaction('r', [db.meta, db.reviewLogs], async () => {
+  return db.transaction('r', [db.meta, db.decks, db.words, db.cards, db.reviewLogs], async () => {
     const snapshot = await readSnapshot(db);
     if (!snapshot) return undefined;
-    const reviewsSince = await db.reviewLogs.where('reviewedAt').above(snapshot.takenAt).count();
-    return { takenAt: snapshot.takenAt, reviewsSince };
+    const current = await readSyncData(db);
+    return { takenAt: snapshot.takenAt, changesSince: changesSince(snapshot.after, current) };
   });
+}
+
+/** Drops the pre-merge snapshot (frees its storage; "Undo merge" is no longer offered). */
+export async function discardUndo(db: HanziDb): Promise<void> {
+  await db.meta.delete('preMerge');
 }
 
 /** The pre-merge data as a backup object, to save it as a file. */

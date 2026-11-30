@@ -156,7 +156,7 @@ describe('MergeScreen', () => {
     }
     await user.click(await screen.findByRole('button', { name: 'Undo merge…' }));
     expect(
-      await screen.findByText(/2 reviews made since the merge will be discarded/u),
+      await screen.findByText(/Changes made since the merge will be lost: 2 reviews/u),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Undo merge' }));
@@ -169,6 +169,37 @@ describe('MergeScreen', () => {
     });
   });
 
+  it('before undoing, lists every change made since the merge, not only reviews', async () => {
+    const { user, other, repos } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await screen.findByText('✓ Backup merged');
+    await addWords(repos, ['朋友', '老师']); // imported after the merge, no reviews
+
+    await user.click(await screen.findByRole('button', { name: 'Undo merge…' }));
+
+    expect(await screen.findByText(/2 words/u)).toBeInTheDocument();
+    expect(screen.queryByText(/No reviews were made since the merge/u)).not.toBeInTheDocument();
+  });
+
+  it('can discard the undo copy to free the storage it uses', async () => {
+    const { user, other, repos } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Discard undo copy' }));
+
+    expect(await screen.findByText(/Undo copy discarded/u)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
+    });
+    expect(await repos.backup.undoInfo()).toBeUndefined();
+  });
+
   it('can keep the merged data instead of undoing', async () => {
     const { user, other, db } = await setup();
     await addWords(other.repos, ['谢谢']);
@@ -176,7 +207,7 @@ describe('MergeScreen', () => {
     await user.click(await confirmBox());
     await user.click(screen.getByRole('button', { name: 'Merge' }));
     await user.click(await screen.findByRole('button', { name: 'Undo merge…' }));
-    expect(await screen.findByText(/No reviews were made since the merge/u)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing was changed since the merge/u)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Keep the merged data' }));
     expect(await screen.findByRole('button', { name: 'Undo merge…' })).toBeInTheDocument();
     expect(await db.words.count()).toBe(2);
