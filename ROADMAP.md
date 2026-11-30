@@ -159,6 +159,22 @@ Branch `feat/merge-import`. Rules decided 2026-11-30 (SPEC §5 "Merge").
       pre-merge snapshot (quota failure applies nothing), undo with a count of the reviews it discards
 - [x] "Merge backup" screen next to Restore, with preview, confirmation and undo (lazy chunk, 8.7 KB)
 
+Code review of the merge (2026-11-30): findings 3, 4, 5, 6, 7, 8, 9, 11 and 12 fixed, each with a test that
+reproduced it first. Open or deferred:
+
+- [ ] Findings 1+2 — which duplicate word survives a merge. Today the most recently changed copy wins, so a newer
+      deleted or never-reviewed copy can hide the studied one and its progress. Choosing by review progress breaks
+      associativity: a duplicate deactivated by a merge is stored as deleted, and if it later wins (reviewed on a
+      device that had not seen the merge) it carries a deletion the user never made. Decision pending (options:
+      store the merge-derived deactivation in its own field, ignored by the join — needs backup format v2).
+- [ ] Finding 10 (deferred): memory on iPhone with a backup near the 50 MB limit — the file text is kept in state
+      and parsed twice (preview and merge), and the transaction holds the local data, its snapshot and the plan.
+      Deferred because it needs measuring on a real device first (no data near that size yet, ~100k logs fit in
+      50 MB) and the merge is atomic, so a crash loses nothing. Options: parse once and keep the parsed backup,
+      drop the text after the preview, build the snapshot without an extra copy.
+- [ ] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
+      time zone.
+
 **Status:** done 2026-11-30 on `feat/merge-import` (not merged yet). 537 tests, 99.85% line coverage. Two simulated devices merged both ways end with identical data (db test).
 Manual check on iPhone (installed Home Screen app):
 
