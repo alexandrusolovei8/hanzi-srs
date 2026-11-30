@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
@@ -37,6 +37,12 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
   const [data, setData] = useState<HomeData>();
   const [failed, setFailed] = useState(false);
   const [topicError, setTopicError] = useState(false);
+  /**
+   * The topic just picked, shown until a refresh brings the saved one (the select must not snap
+   * back to the old value while saving). Cleared by the first refresh after the save finished.
+   */
+  const [chosenTopic, setChosenTopic] = useState<string>();
+  const savingTopicRef = useRef(false);
   /** Bumped by "Try again" and by a topic change to run the effect again. */
   const [attempt, setAttempt] = useState(0);
 
@@ -48,6 +54,7 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           if (!active) return;
           setData({ overview, decks });
           setFailed(false);
+          if (!savingTopicRef.current) setChosenTopic(undefined);
         },
         () => {
           if (active) setFailed(true);
@@ -70,6 +77,8 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
 
   async function changeTopic(deckId: string) {
     setTopicError(false);
+    setChosenTopic(deckId);
+    savingTopicRef.current = true;
     try {
       // A deck deleted meanwhile is refused (not-found); the refresh below then shows "All decks".
       const result = await repos.topic.set(deckId === '' ? undefined : deckId);
@@ -77,6 +86,7 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
     } catch {
       setTopicError(true);
     }
+    savingTopicRef.current = false;
     setAttempt((n) => n + 1);
   }
 
@@ -95,7 +105,7 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           {/* text-base (16 px): iOS Safari zooms into smaller form controls on focus. */}
           <select
             id={topicId}
-            value={data.overview.topic?.id ?? ''}
+            value={chosenTopic ?? data.overview.topic?.id ?? ''}
             onChange={(e) => void changeTopic(e.target.value)}
             className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 bg-transparent px-3 text-base"
           >

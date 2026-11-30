@@ -79,6 +79,31 @@ describe('HomeScreen — topic selector', () => {
     expect(await ctx.repos.meta.get('topic')).toBeUndefined();
   });
 
+  it('shows the chosen topic right away, while it is being saved', async () => {
+    const ctx = setupRepos();
+    await importDeck(ctx.repos, 'HSK 1', '一');
+    const foodId = await importDeck(ctx.repos, 'Food', '米');
+    const original = ctx.repos.topic.set.bind(ctx.repos.topic);
+    let release: (() => void) | undefined;
+    vi.spyOn(ctx.repos.topic, 'set').mockImplementation(
+      (deckId) =>
+        new Promise((resolve) => {
+          release = () => {
+            void original(deckId).then(resolve);
+          };
+        }),
+    );
+    const user = renderHome(ctx);
+    const select = await topicSelect();
+
+    await user.selectOptions(select, 'Food');
+    expect(select).toHaveValue(foodId); // not snapped back to "All decks" while saving
+
+    release?.();
+    expect(await screen.findByText('1 card due')).toBeInTheDocument();
+    expect(select).toHaveValue(foodId);
+  });
+
   it('goes back to "All decks" when the selected deck no longer exists', async () => {
     const ctx = setupRepos();
     await importDeck(ctx.repos, 'HSK 1', '一');
