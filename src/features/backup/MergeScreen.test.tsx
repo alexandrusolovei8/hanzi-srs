@@ -35,7 +35,7 @@ async function fileOf(repos: Repositories) {
 }
 
 /** This device and another one that started from the same data. */
-async function setup(share: ShareFile = vi.fn<ShareFile>()) {
+async function setup(share: ShareFile = vi.fn<ShareFile>(), timeZone = 'UTC') {
   const other = setupRepos();
   await addWords(other.repos, ['你好']);
   // Its own id sequence: real devices never generate the same UUIDs.
@@ -44,7 +44,9 @@ async function setup(share: ShareFile = vi.fn<ShareFile>()) {
   const ctx = { db, deps, repos: createRepositories(db, deps) };
   unwrap(await ctx.repos.backup.restore(await (await fileOf(other.repos)).text()));
   const onClose = vi.fn();
-  render(<MergeScreen backup={ctx.repos.backup} timeZone="UTC" onClose={onClose} share={share} />);
+  render(
+    <MergeScreen backup={ctx.repos.backup} timeZone={timeZone} onClose={onClose} share={share} />,
+  );
   return { ...ctx, other, onClose, share, user: userEvent.setup() };
 }
 
@@ -242,6 +244,22 @@ describe('MergeScreen', () => {
       await screen.findByText('Nothing to merge: this device already has everything in this file.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
+  });
+
+  it("shows dates in the app's time zone, not the browser's", async () => {
+    const timeZone = 'Pacific/Kiritimati'; // UTC+14: a different calendar day from UTC
+    const { user, other, deps } = await setup(vi.fn<ShareFile>(), timeZone);
+    await addWords(other.repos, ['谢谢']);
+    const file = await fileOf(other.repos);
+    const inZone = (ms: number) => new Date(ms).toLocaleString(undefined, { timeZone });
+
+    await user.upload(fileInput(), file);
+    expect(
+      await screen.findByText(`Created ${inZone(other.deps.clock.now())}`),
+    ).toBeInTheDocument();
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText(`Last merge: ${inZone(deps.clock.now())}`)).toBeInTheDocument();
   });
 
   it('closes from the done step', async () => {

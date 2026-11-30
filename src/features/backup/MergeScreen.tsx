@@ -276,7 +276,9 @@ export default function MergeScreen({
         <div className="flex flex-col gap-4">
           <div className="rounded-lg border border-neutral-400 p-3">
             <p className="font-semibold">{state.fileName}</p>
-            <p className="text-sm">Created {new Date(state.preview.exportedAt).toLocaleString()}</p>
+            <p className="text-sm">
+              Created {new Date(state.preview.exportedAt).toLocaleString(undefined, { timeZone })}
+            </p>
             <p className="mt-2 font-semibold">Changes on this device</p>
             <ChangeList changes={state.preview.changes} />
           </div>
@@ -380,7 +382,7 @@ export default function MergeScreen({
 
       {undo && state.step !== 'confirm' && (
         <div className="flex flex-col gap-3 rounded-lg border border-neutral-400 p-3">
-          <p>Last merge: {new Date(undo.takenAt).toLocaleString()}</p>
+          <p>Last merge: {new Date(undo.takenAt).toLocaleString(undefined, { timeZone })}</p>
           <button
             type="button"
             disabled={busy}
