@@ -57,6 +57,8 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
   const strokesRef = useRef(strokes);
   const activeRef = useRef<ActiveStroke | null>(null);
   const surfaceRef = useRef<Surface | null>(null);
+  /** Removes the window listeners added when pointer capture failed (see handlePointerDown). */
+  const releaseWindowRef = useRef<(() => void) | null>(null);
 
   const context = () => canvasRef.current?.getContext('2d') ?? null;
 
@@ -111,12 +113,30 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
     if (ctx && surfaceRef.current) redraw(ctx, strokes, surfaceRef.current);
   }, [strokes]);
 
+  const stopWindowListeners = useCallback(() => {
+    releaseWindowRef.current?.();
+    releaseWindowRef.current = null;
+  }, []);
+
+  /** Ends the stroke in progress and keeps it. */
   const commit = useCallback(() => {
+    stopWindowListeners();
     const active = activeRef.current;
     if (!active) return;
     activeRef.current = null;
     setStrokes((s) => [...s, active.points]);
-  }, []);
+  }, [stopWindowListeners]);
+
+  /** Drops the stroke in progress (pointercancel) and redraws without it. */
+  const cancel = useCallback(() => {
+    stopWindowListeners();
+    if (!activeRef.current) return;
+    activeRef.current = null;
+    const ctx = context();
+    if (ctx && surfaceRef.current) redraw(ctx, strokesRef.current, surfaceRef.current);
+  }, [stopWindowListeners]);
+
+  useEffect(() => stopWindowListeners, [stopWindowListeners]);
 
   // Locked mid-stroke (e.g. "Show answer" tapped with another finger): keep what was drawn.
   useEffect(() => {
@@ -131,13 +151,30 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Capture is a nicety (the stroke may leave the box); drawing works without it.
+      // Without capture, a release outside the canvas never reaches it and the stroke would hang
+      // (every later touch ignored as a "second finger"): end it from window events instead.
+      listenOnWindow(e.pointerId);
     }
     const box = canvas.getBoundingClientRect();
     const point = normalize(e.clientX, e.clientY, box);
     activeRef.current = { pointerId: e.pointerId, box, points: [point] };
     const ctx = context();
     if (ctx && surfaceRef.current) drawStroke(ctx, [point], surfaceRef.current);
+  }
+
+  function listenOnWindow(pointerId: number) {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) commit();
+    };
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) cancel();
+    };
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    releaseWindowRef.current = () => {
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
   }
 
   function handlePointerMove(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -158,10 +195,7 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
   }
 
   function handlePointerCancel(e: ReactPointerEvent<HTMLCanvasElement>) {
-    if (activeRef.current?.pointerId !== e.pointerId) return;
-    activeRef.current = null;
-    const ctx = context();
-    if (ctx && surfaceRef.current) redraw(ctx, strokesRef.current, surfaceRef.current);
+    if (activeRef.current?.pointerId === e.pointerId) cancel();
   }
 
   const count = strokes.length;

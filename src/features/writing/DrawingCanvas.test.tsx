@@ -148,6 +148,40 @@ describe('DrawingCanvas', () => {
     expect(calls).toEqual(['clear 200x200', 'begin', 'move 10,10', 'line 50,50', 'stroke']);
   });
 
+  it('without pointer capture, a release outside the canvas still ends the stroke', () => {
+    capture.mockImplementation(() => {
+      throw new DOMException('pointer is not active', 'InvalidStateError');
+    });
+    render(<DrawingCanvas characters={1} locked={false} />);
+    fireEvent.pointerDown(canvas(), touch(1, 10, 10));
+    fireEvent.pointerMove(canvas(), touch(1, 190, 190));
+    fireEvent.pointerUp(window, touch(1, 400, 400)); // released off the canvas
+    expect(strokesLabel()).toBe('Your drawing: 1 stroke');
+
+    drawStroke([
+      [20, 20],
+      [30, 30],
+    ]); // the canvas is not stuck
+    expect(strokesLabel()).toBe('Your drawing: 2 strokes');
+
+    fireEvent.pointerDown(canvas(), touch(1, 50, 50));
+    fireEvent.pointerCancel(window, touch(1, 50, 50)); // cancelled off the canvas: dropped
+    drawStroke([[60, 60]]);
+    expect(strokesLabel()).toBe('Your drawing: 3 strokes');
+  });
+
+  it('removes its window listeners when unmounted mid-stroke without capture', () => {
+    capture.mockImplementation(() => {
+      throw new DOMException('pointer is not active', 'InvalidStateError');
+    });
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const { unmount } = render(<DrawingCanvas characters={1} locked={false} />);
+    fireEvent.pointerDown(canvas(), touch(1, 10, 10));
+    unmount(); // e.g. the user went home while drawing
+    const removed = remove.mock.calls.map(([type]) => type);
+    expect(removed).toEqual(expect.arrayContaining(['pointerup', 'pointercancel']));
+  });
+
   it('a lost pointer capture ends the stroke like pointerup', () => {
     render(<DrawingCanvas characters={1} locked={false} />);
     fireEvent.pointerDown(canvas(), touch(1, 10, 10));
