@@ -10,19 +10,11 @@ Offline-first PWA for learning Mandarin (hanzi + pinyin) with FSRS spaced repeti
 
 ## Commands
 
-> Scaffolded in M0 — update this section if scripts change.
+Standard scripts are in `package.json`. Non-obvious ones:
 
-- `npm run dev` — Vite dev server
-- `npm run build` — type-check + production build (`dist/`)
 - `npm run preview` — serve the production build at `http://localhost:4173/hanzi-srs/` (test PWA/offline here, not in dev)
-- `npm run typecheck` — `tsc -b` only
-- `npm test` — Vitest (unit + component); `npm run test:watch` for watch mode
 - `npm run test:coverage` — tests + coverage gate (≥80% lines/branches/functions/statements on `src/domain` and `src/db`)
-- `npx vitest related <files>` — tests affected by given files
-- `npm run lint` (zero warnings) / `npm run format` / `npm run format:check`
 - `npm run generate-pwa-assets` — regenerate icons in `public/` from `public/icon.svg` (commit the output)
-- `npm run e2e` — Playwright (WebKit, iPhone viewport) — _not yet added (M5; the M4 review e2e is written then)_
-- `npm run build:cedict` — regenerate dictionary shards — _not yet added (M3)_
 
 CI (`.github/workflows/ci.yml`) runs `npm ci` → lint → format:check → test:coverage → build, then deploys `dist/` on push to `main`. Run the same sequence locally before committing.
 
@@ -57,8 +49,7 @@ Service worker: precache app shell; runtime-cache dictionary shards + Hanzi Writ
   - Tests: `createTestDb()` gives an isolated fake IndexedDB per test; `setupRepos()` adds repositories + fake clock.
 - FSRS fields follow `ts-fsrs` 6.x / FSRS-7 names (see SPEC §5 "FSRS alignment"); dates stay epoch ms.
 - `src/importers/` — each importer is an independent module implementing `Importer` and registered in `importers/index.ts` (only `csv` for now). Input is untrusted: strict UTF-8 (`decode.ts`), size/row limits, `Result` errors with user-facing text in `messages.ts`. `preview.ts` is pure; pinyin-pro sits behind the `PinyinTool` port. Format: `docs/import-format.md`; templates in `public/templates/` (tested by `templates.test.ts`). CSV fixtures in `__fixtures__/` keep exact bytes (`-text` in `.gitattributes`, Prettier-ignored).
-- `src/dictionary/` — lazy CC-CEDICT shard lookup.
-- `src/features/<name>/` — UI per feature (home, import, review, backup; later writing, stats, settings). Screens take repositories, clock and time zone as props (tests pass `setupRepos()`); `src/services.ts` is the composition root with the real ones. `App.tsx` switches screens with a state value (no router, no `useLiveQuery`: screens reload from repositories after writing) and runs startup work (`generateMissing`, `persist()`). Heavy features are `React.lazy` chunks (import → pinyin-pro, review, restore).
+- `src/features/<name>/` — UI per feature (home, import, review, practice, backup; later writing, stats, settings). Screens take repositories, clock and time zone as props (tests pass `setupRepos()`); `src/services.ts` is the composition root with the real ones. `App.tsx` switches screens with a state value (no router, no `useLiveQuery`: screens reload from repositories after writing) and runs startup work (`generateMissing`, `persist()`). Heavy features are `React.lazy` chunks (import → pinyin-pro, review, practice, restore).
 - `src/ui/` — shared presentational components (`ScreenHeader`). iPhone rules: primary buttons ≥ 56 px at the bottom, `touch-manipulation`, no `hover:` styles, `aria-live` for state changes.
 
 ## Conventions
