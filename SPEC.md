@@ -200,6 +200,9 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
   generates missing cards. `meta` itself is not merged. If the snapshot does not fit (storage quota), nothing is
   applied and the user is told. A merge that changes nothing (e.g. the same file twice) writes nothing at all: the
   snapshot of the earlier merge and the review session stay.
+- The merge receives what the user accepted in the preview (ids of the words it makes inactive or hides). If the
+  recomputed merge would hide any other word (the data changed in between, e.g. in another tab), it fails with
+  `unconfirmed-hiding` and writes nothing.
 - The snapshot must pass the same `validateBackup` as any backup, or undo could not restore it. If the device data
   fails it (e.g. damage left by an older bug), the preview says "Undo merge" will not be available and merging needs
   a second, explicit confirmation; such a merge drops any older snapshot.

@@ -26,6 +26,9 @@ describe('describeBackupError', () => {
     expect(describeBackupError({ kind: 'undo-unavailable' })).toContain(
       'without the option to undo',
     );
+    expect(describeBackupError({ kind: 'unconfirmed-hiding', hanzi: ['书', '好'] })).toContain(
+      'words you have not confirmed: 书, 好',
+    );
     expect(describeBackupError({ kind: 'log-conflict', logIds: ['a'] })).toContain(
       '1 review in it has the same id',
     );

@@ -184,6 +184,14 @@ export function cardGroupWinners(cards: readonly Card[]): Set<string> {
   return winners;
 }
 
+/** A word a merge would make inactive (see MergeDiagnostics). */
+export interface HiddenWord {
+  readonly id: string;
+  readonly hanzi: string;
+}
+
+const byHanzi = (a: HiddenWord, b: HiddenWord) => cmpStr(a.hanzi, b.hanzi) || cmpStr(a.id, b.id);
+
 export interface MergeDiagnostics {
   /** Words active after the join that a deleted deck deletes. */
   readonly cascadeDeletedWords: number;
@@ -202,12 +210,12 @@ export interface MergeDiagnostics {
    * + hanzi) that was changed more recently: the studied copy and its progress become inactive.
    * Sorted; a word already resolved by an earlier merge (inactive on both sides) is not listed.
    */
-  readonly studiedWordsDeactivated: readonly string[];
+  readonly studiedWordsDeactivated: readonly HiddenWord[];
   /**
    * Hanzi of words that were active on some side and lose to a more recently changed duplicate
    * that is deleted: the word disappears from both devices. Sorted; disjoint from the list above.
    */
-  readonly wordsHiddenByDeletedCopy: readonly string[];
+  readonly wordsHiddenByDeletedCopy: readonly HiddenWord[];
 }
 
 export interface MergeResult {
@@ -280,8 +288,8 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
       return wordId === undefined ? [] : [wordId];
     }),
   );
-  const studiedWordsDeactivated: string[] = [];
-  const wordsHiddenByDeletedCopy: string[] = [];
+  const studiedWordsDeactivated: HiddenWord[] = [];
+  const wordsHiddenByDeletedCopy: HiddenWord[] = [];
   let duplicateWordGroups = 0;
   for (const group of groupBy(words.values(), wordGroupKey).values()) {
     if (group.length < 2) continue;
@@ -293,8 +301,9 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
       // A deleted deck deletes the whole group anyway (reported as cascadeDeletedWords).
       const deck = decks.get(word.deckId);
       if (activeWordOnASide.has(word.id) && !(deck !== undefined && isDeleted(deck))) {
-        if (isDeleted(winner)) wordsHiddenByDeletedCopy.push(word.hanzi);
-        else if (reviewedWords.has(word.id)) studiedWordsDeactivated.push(word.hanzi);
+        const hidden = { id: word.id, hanzi: word.hanzi };
+        if (isDeleted(winner)) wordsHiddenByDeletedCopy.push(hidden);
+        else if (reviewedWords.has(word.id)) studiedWordsDeactivated.push(hidden);
       }
       words.set(word.id, derivedDeleted(word));
     }
@@ -330,8 +339,8 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
       duplicateWordGroups,
       duplicateCardGroups,
       cardsReviewedOnBoth: countReviewedOnBoth(local, incoming),
-      studiedWordsDeactivated: studiedWordsDeactivated.sort(),
-      wordsHiddenByDeletedCopy: wordsHiddenByDeletedCopy.sort(),
+      studiedWordsDeactivated: studiedWordsDeactivated.sort(byHanzi),
+      wordsHiddenByDeletedCopy: wordsHiddenByDeletedCopy.sort(byHanzi),
     },
   };
 }

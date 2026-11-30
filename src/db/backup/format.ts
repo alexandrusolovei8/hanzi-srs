@@ -49,4 +49,9 @@ export type BackupError =
    * Review logs in the file have the same id as logs on this device but other content (damaged or
    * hand-edited file). Logs are append-only and never rewritten, so nothing is merged.
    */
-  | { readonly kind: 'log-conflict'; readonly logIds: readonly string[] };
+  | { readonly kind: 'log-conflict'; readonly logIds: readonly string[] }
+  /**
+   * The merge, recomputed from the current data, would hide or deactivate words the user did not
+   * accept in the preview (the data changed in between, e.g. in another tab). Nothing was written.
+   */
+  | { readonly kind: 'unconfirmed-hiding'; readonly hanzi: readonly string[] };

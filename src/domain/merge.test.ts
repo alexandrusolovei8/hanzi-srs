@@ -324,7 +324,7 @@ describe('mergeData', () => {
         cards: [card('cb', 'wb')],
       });
       const result = mergeBoth(a, b);
-      expect(result.diagnostics.studiedWordsDeactivated).toEqual(['你好']);
+      expect(result.diagnostics.studiedWordsDeactivated).toEqual([{ id: 'wa', hanzi: '你好' }]);
       expect(result.diagnostics.wordsHiddenByDeletedCopy).toEqual([]);
       // Already resolved by an earlier merge: not reported again.
       expect(mergeData(result.data, result.data).diagnostics.studiedWordsDeactivated).toEqual([]);
@@ -337,7 +337,7 @@ describe('mergeData', () => {
         words: [word('wb', { updatedAt: T0 + 20, deletedAt: T0 + 20 })],
       });
       const result = mergeBoth(a, b);
-      expect(result.diagnostics.wordsHiddenByDeletedCopy).toEqual(['你好']);
+      expect(result.diagnostics.wordsHiddenByDeletedCopy).toEqual([{ id: 'wa', hanzi: '你好' }]);
       expect(result.diagnostics.studiedWordsDeactivated).toEqual([]);
       expect(find(result.data.words, 'wa')?.deletedAt).toBeDefined();
     });

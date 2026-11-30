@@ -45,6 +45,12 @@ export interface MergePreview {
 export interface MergeOptions {
   /** Merge even though the pre-merge copy would not be restorable (see `undoAvailable`). */
   readonly withoutUndo?: boolean;
+  /**
+   * Ids of the words the user accepted to lose in the preview (studiedWordsDeactivated and
+   * wordsHiddenByDeletedCopy). If the recomputed merge would hide any other, it fails with
+   * `unconfirmed-hiding` and writes nothing. Absent = none accepted.
+   */
+  readonly acceptedHiddenWords?: readonly string[];
 }
 
 /** All data as a backup object, for the pre-merge snapshot. */
@@ -130,6 +136,18 @@ export async function mergeBackup(
         // Nothing to change (e.g. the same file merged twice): keep the earlier snapshot, so
         // "Undo merge" still goes back to before the real merge, and the review session.
         if (!planWrites(plan)) return ok({ ...summary, applied: false, generatedCards: 0 });
+
+        const accepted = new Set(options.acceptedHiddenWords ?? []);
+        const unconfirmed = [
+          ...plan.diagnostics.studiedWordsDeactivated,
+          ...plan.diagnostics.wordsHiddenByDeletedCopy,
+        ].filter((w) => !accepted.has(w.id));
+        if (unconfirmed.length > 0) {
+          return err({
+            kind: 'unconfirmed-hiding',
+            hanzi: unconfirmed.map((w) => w.hanzi),
+          } as const);
+        }
 
         const takenAt = deps.clock.now();
         const backup = snapshotOf(local, takenAt);

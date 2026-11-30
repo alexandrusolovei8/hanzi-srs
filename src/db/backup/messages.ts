@@ -31,6 +31,8 @@ export function describeBackupError(error: BackupError): string {
       return `The backup could not be saved on this device (${error.message}). Your current data was not changed.`;
     case 'storage-full':
       return 'This device does not have enough free storage (a copy of your current data is kept before merging, so it can be undone). Nothing was changed. Free up space and try again.';
+    case 'unconfirmed-hiding':
+      return `The data on this device changed since the preview, and merging would now hide words you have not confirmed: ${error.hanzi.join(', ')}. Nothing was changed. Check the updated preview.`;
     case 'log-conflict':
       return `This backup is damaged or was edited: ${error.logIds.length === 1 ? '1 review in it has' : `${String(error.logIds.length)} reviews in it have`} the same id as a review on this device but different content. Reviews are never rewritten, so nothing was merged. Use a backup file exported by the app.`;
     case 'undo-unavailable':

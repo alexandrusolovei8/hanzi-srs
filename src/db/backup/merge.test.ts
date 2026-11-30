@@ -207,6 +207,45 @@ describe('mergeBackup', () => {
     expect(await desktop.repos.backup.undoInfo()).toBeUndefined();
   });
 
+  it('refuses to hide words the user did not accept in the preview (two tabs)', async () => {
+    const { desktop, phone } = await twoDevices();
+    // The same word added on both devices (different ids); the desktop copy is newer.
+    await addWords(phone, '书');
+    desktop.deps.clock.set(T0 + 2 * HOUR);
+    await addWords(desktop, '书');
+    const file = await fileOf(phone);
+
+    // Tab 1: the preview hides nothing (the newer desktop copy wins and stays active).
+    const preview = unwrap(await desktop.repos.backup.previewMerge(file));
+    expect(preview.diagnostics.wordsHiddenByDeletedCopy).toEqual([]);
+    const accepted = [
+      ...preview.diagnostics.studiedWordsDeactivated,
+      ...preview.diagnostics.wordsHiddenByDeletedCopy,
+    ].map((w) => w.id);
+
+    // Tab 2 (same database): the user deletes the desktop copy of 书.
+    const tab2 = createRepositories(desktop.db, desktop.deps);
+    desktop.deps.clock.advance(HOUR);
+    const mine = (await desktop.db.words.toArray()).find(
+      (w) => w.hanzi === '书' && w.id.startsWith('desk'),
+    );
+    unwrap(await tab2.words.softDelete(mine?.id ?? ''));
+    const before = await dataOf(desktop);
+
+    // Tab 1 merges with what was accepted: now the phone's 书 would be hidden by a newer deleted copy.
+    const result = await desktop.repos.backup.merge(file, { acceptedHiddenWords: accepted });
+
+    expect(result).toEqual({ ok: false, error: { kind: 'unconfirmed-hiding', hanzi: ['书'] } });
+    expect(await dataOf(desktop)).toEqual(before);
+    // Accepting it (after a new preview) merges.
+    const again = unwrap(await desktop.repos.backup.previewMerge(file));
+    const ids = again.diagnostics.wordsHiddenByDeletedCopy.map((w) => w.id);
+    expect(ids).toHaveLength(1);
+    expect(
+      unwrap(await desktop.repos.backup.merge(file, { acceptedHiddenWords: ids })).applied,
+    ).toBe(true);
+  });
+
   it('keeps one card per word and kind when both devices generated it, logs of both kept', async () => {
     const { desktop, phone } = await twoDevices();
     // Simulates both devices updating to M5b on their own: each generates its production cards.

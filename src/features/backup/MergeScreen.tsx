@@ -53,6 +53,12 @@ function listHanzi(hanzi: readonly string[]): string {
   return more > 0 ? `${shown} and ${String(more)} more` : shown;
 }
 
+/** Ids of the words the preview says a merge would make inactive or hide. */
+function hiddenWordIds(preview: MergePreview): string[] {
+  const d = preview.diagnostics;
+  return [...d.studiedWordsDeactivated, ...d.wordsHiddenByDeletedCopy].map((w) => w.id);
+}
+
 /** Words the user may lose sight of: merging them needs an extra confirmation. */
 function hidesWords(preview: MergePreview): boolean {
   const d = preview.diagnostics;
@@ -79,13 +85,13 @@ function warningsOf(preview: MergePreview): string[] {
   const studied = d.studiedWordsDeactivated;
   if (studied.length > 0) {
     list.push(
-      `${plural(studied.length, 'studied word')} will become inactive because a more recently changed copy of ${studied.length === 1 ? 'it' : 'each'} exists: ${listHanzi(studied)}. ${studied.length === 1 ? 'Its' : 'Their'} reviews stay in the history but ${studied.length === 1 ? 'its' : 'their'} progress is no longer used.`,
+      `${plural(studied.length, 'studied word')} will become inactive because a more recently changed copy of ${studied.length === 1 ? 'it' : 'each'} exists: ${listHanzi(studied.map((w) => w.hanzi))}. ${studied.length === 1 ? 'Its' : 'Their'} reviews stay in the history but ${studied.length === 1 ? 'its' : 'their'} progress is no longer used.`,
     );
   }
   const hidden = d.wordsHiddenByDeletedCopy;
   if (hidden.length > 0) {
     list.push(
-      `${plural(hidden.length, 'word')} will be hidden on both devices because a copy of ${hidden.length === 1 ? 'it' : 'each'} was deleted more recently: ${listHanzi(hidden)}.`,
+      `${plural(hidden.length, 'word')} will be hidden on both devices because a copy of ${hidden.length === 1 ? 'it' : 'each'} was deleted more recently: ${listHanzi(hidden.map((w) => w.hanzi))}.`,
     );
   }
   if (d.cascadeDeletedWords > 0) {
@@ -215,7 +221,10 @@ export default function MergeScreen({
       setState({ step: 'confirm', fileName: file.name, text: text.value, preview: preview.value });
     });
 
-  const handleMerge = (text: string, options: { withoutUndo: boolean }) =>
+  const handleMerge = (
+    text: string,
+    options: { withoutUndo: boolean; acceptedHiddenWords: readonly string[] },
+  ) =>
     run(async () => {
       const result = await backup.merge(text, options);
       if (!result.ok) {
@@ -387,7 +396,11 @@ export default function MergeScreen({
               busy
             }
             onClick={() =>
-              void handleMerge(state.text, { withoutUndo: !state.preview.undoAvailable })
+              void handleMerge(state.text, {
+                withoutUndo: !state.preview.undoAvailable,
+                // What the user confirmed with the extra checkbox (nothing if it was not shown).
+                acceptedHiddenWords: hidingAccepted ? hiddenWordIds(state.preview) : [],
+              })
             }
             className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
           >
