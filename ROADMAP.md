@@ -82,11 +82,40 @@ Manual check on iPhone (installed Home Screen app):
 ## M5 — Theme, free practice & writing (simple)
 
 No Hanzi Writer: writing is checked by the user, not by stroke data (Hanzi Writer moves to the [future version](#future-version)).
+Split in two branches: **M5a practice** (`feat/m5-practice`), then **M5b writing** (`feat/m5-writing`) once M5a is merged and tried on the iPhone.
 
-- [ ] Theme (light / dark)
-- [ ] Free practice mode, outside the schedule
-- [ ] Production cards (meaning → write hanzi by hand) with self-assessment: reveal the hanzi, then rate Again/Hard/Good/Easy
-- [ ] Add Playwright (`npm run e2e`, WebKit + iPhone viewport) and the M4 review e2e: complete a session, reload, due count updated
+Decisions (2026-11-30): self-assessment with Again/Hard/Good/Easy; a topic is a deck; free practice has no consequences
+(no FSRS update, no ReviewLog, no daily limit); one new-card limit shared by both card kinds; one mixed review queue.
+
+### M5a — Topic & free practice
+
+- [x] Topic selector on the home screen (all decks or one deck), stored device-locally in `meta`; review and practice follow it. A deck that no longer exists (deleted or gone after a restore) falls back to "All decks" and is forgotten. The new-card limit stays global across topics.
+- [x] Free practice mode, outside the schedule: random batches of 20 recognition cards of the topic (New included), "Again" brings the card back at the end of the batch, "Finish" always visible, summary with "Practice 20 more". Writes nothing.
+
+**Status:** done 2026-11-30 on `feat/m5-practice` (not merged yet). 407 tests, ~99.8% line coverage. Practice is a lazy chunk (6.2 KB).
+Manual check on iPhone (installed Home Screen app):
+
+- Topic selector: the native picker opens, no zoom on focus, the due count changes with the topic — unverified
+- Topic survives closing the app from the app switcher — unverified
+- Free practice one-handed: Show answer / ratings / Finish reachable; leaving and coming back does not change the due count — unverified
+
+### M5b — Writing (production cards)
+
+- [ ] Production cards (pinyin + meaning → write the hanzi by hand) with self-assessment: "Show answer" reveals the hanzi above the canvas (the drawing stays, locked), then rate Again/Hard/Good/Easy. The drawing is never saved.
+- [ ] Generated idempotently only for words of up to 4 characters, all Han, without the tags `sentence` or `morpheme`; shown only while the word still qualifies and has a meaning.
+- [ ] Queue rules: a production card waits until its word's recognition card has left New; siblings (cards of the same word) are not both shown in one study day. "Shown today" = any review of the word within the study day, relearning included (test it).
+- [ ] Restoring a backup from before M5 generates the missing production cards (test it).
+- [ ] Own canvas (Pointer Events, no library): `touch-action: none`, clear and undo-stroke buttons, a tiánzìgé guide (1 cell, 2 in a row, 2×2 for 3–4 characters).
+- [ ] Free practice: choose Recognition or Writing.
+- [ ] Theme (light / dark) — not started; may move out of M5.
+- [ ] Add Playwright (`npm run e2e`, WebKit + iPhone viewport) and the M4 review e2e: complete a session, reload, due count updated — not started.
+
+Canvas checks (unit tests + manual on iPhone):
+
+- `pointercancel` (e.g. a system gesture or an incoming call) ends the stroke cleanly, without a stray line
+- Strokes are stored in normalized coordinates (0–1) and redrawn when the canvas resizes or the screen rotates
+- A margin at the edges, so a stroke that starts near the border is not lost to the iOS back-swipe or the screen edge
+- Drawing does not scroll or zoom the page; no text-selection loupe on long press; Apple Pencil works
 
 **Acceptance:** Playwright e2e in WebKit with iPhone viewport (including the M4 review flow); works in airplane mode after first load.
 **Claude Code:** MCP (Playwright server) — Claude drives the real app, takes screenshots, verifies touch UI.
