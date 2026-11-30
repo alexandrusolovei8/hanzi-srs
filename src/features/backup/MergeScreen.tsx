@@ -290,6 +290,10 @@ export default function MergeScreen({
             To sync two devices, merge in both directions: export a backup on each one and merge it
             on the other.
           </p>
+          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+            To avoid duplicates, import your CSV on one device only and move the data with Merge or
+            Restore.
+          </p>
           <label htmlFor={`${id}-file`} className="mt-2 font-semibold">
             Backup file (.json)
           </label>

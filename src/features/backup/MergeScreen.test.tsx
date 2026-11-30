@@ -57,6 +57,11 @@ describe('MergeScreen', () => {
   it('explains merge vs restore and previews the changes without writing', async () => {
     const { user, other, db } = await setup();
     expect(screen.getByText(/merge in both directions/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'To avoid duplicates, import your CSV on one device only and move the data with Merge or Restore.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
     await addWords(other.repos, ['谢谢', '朋友']);
 
