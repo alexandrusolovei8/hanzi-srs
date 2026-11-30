@@ -43,9 +43,16 @@ function describeChanges(
   return parts.length > 0 ? parts.join(', ') : 'none';
 }
 
-/** Things worth a second look before merging (SPEC §5 "Merge"). */
 /** How many hanzi a warning lists before "and N more". */
 const MAX_LISTED_HANZI = 10;
+
+/** What a failed action did not do: the heading and the explanation of the error box. */
+interface Failure {
+  readonly title: string;
+  readonly text: string;
+}
+
+const DATA_UNCHANGED = '✕ Nothing was changed';
 
 function listHanzi(hanzi: readonly string[]): string {
   const shown = hanzi.slice(0, MAX_LISTED_HANZI).join(', ');
@@ -65,6 +72,7 @@ function hidesWords(preview: MergePreview): boolean {
   return d.studiedWordsDeactivated.length + d.wordsHiddenByDeletedCopy.length > 0;
 }
 
+/** Things worth a second look before merging (SPEC §5 "Merge"). */
 function warningsOf(preview: MergePreview): string[] {
   const { diagnostics: d, changes, futureRows } = preview;
   const list: string[] = [];
@@ -96,7 +104,7 @@ function warningsOf(preview: MergePreview): string[] {
   }
   if (d.cascadeDeletedWords > 0) {
     list.push(
-      `${plural(d.cascadeDeletedWords, 'word')} will be deleted because their deck was deleted.`,
+      `${plural(d.cascadeDeletedWords, 'word')} will be deleted because ${d.cascadeDeletedWords === 1 ? 'its' : 'their'} deck was deleted.`,
     );
   }
   if (d.duplicateWordGroups > 0) {
@@ -156,7 +164,11 @@ export default function MergeScreen({
 }: MergeScreenProps) {
   const id = useId();
   const [state, setState] = useState<State>({ step: 'choose' });
-  const [error, setError] = useState<string>();
+  const [error, setErrorState] = useState<Failure>();
+  /** Most failures are about data (merge, undo, the file): nothing was changed. */
+  const setError = (text?: string, title = DATA_UNCHANGED) => {
+    setErrorState(text === undefined ? undefined : { title, text });
+  };
   const [checked, setChecked] = useState(false);
   /** Second confirmation, only when the merge could not be undone. */
   const [withoutUndo, setWithoutUndo] = useState(false);
@@ -190,14 +202,21 @@ export default function MergeScreen({
     };
   }, [backup, undoVersion]);
 
-  async function run(action: () => Promise<void>) {
+  /** Runs an action; an unexpected failure shows `failure`, which says what did not happen. */
+  async function run(
+    action: () => Promise<void>,
+    failure: Failure = {
+      title: DATA_UNCHANGED,
+      text: 'Something went wrong. Your data was not changed. Try again.',
+    },
+  ) {
     setBusy(true);
     setError(undefined);
     setMessage(undefined);
     try {
       await action();
     } catch {
-      setError('Something went wrong. Your data was not changed. Try again.');
+      setError(failure.text, failure.title);
     } finally {
       setBusy(false);
     }
@@ -262,33 +281,48 @@ export default function MergeScreen({
     });
 
   const handleDiscard = () =>
-    run(async () => {
-      await backup.discardUndo();
-      setUndoAsked(false);
-      setUndoVersion((n) => n + 1);
-      setMessage('Undo copy discarded: the merge can no longer be undone.');
-    });
+    run(
+      async () => {
+        await backup.discardUndo();
+        setUndoAsked(false);
+        setUndoVersion((n) => n + 1);
+        setMessage('Undo copy discarded: the merge can no longer be undone.');
+      },
+      {
+        title: '✕ The undo copy was not discarded',
+        text: 'The merge can still be undone. Try again.',
+      },
+    );
 
   const handleSaveCopy = (retry: boolean) =>
-    run(async () => {
-      const file = await backup.preMergeFile(timeZone);
-      if (!file) {
-        setMessage('There is no pre-merge copy any more.');
-        return;
-      }
-      const outcome = await share(new File([file.json], file.name, { type: 'application/json' }), {
-        retry,
-      });
-      setNeedsTap(outcome === 'needs-tap');
-      setMessage(
-        {
-          'needs-tap': 'Copy ready. Tap "Save pre-merge copy" again to choose where to keep it.',
-          shared: 'Pre-merge copy saved.',
-          downloaded: 'Pre-merge copy downloaded.',
-          cancelled: 'Cancelled. The pre-merge copy was not saved.',
-        }[outcome],
-      );
-    });
+    run(
+      async () => {
+        const file = await backup.preMergeFile(timeZone);
+        if (!file) {
+          setMessage('There is no pre-merge copy any more.');
+          return;
+        }
+        const outcome = await share(
+          new File([file.json], file.name, { type: 'application/json' }),
+          {
+            retry,
+          },
+        );
+        setNeedsTap(outcome === 'needs-tap');
+        setMessage(
+          {
+            'needs-tap': 'Copy ready. Tap "Save pre-merge copy" again to choose where to keep it.',
+            shared: 'Pre-merge copy saved.',
+            downloaded: 'Pre-merge copy downloaded.',
+            cancelled: 'Cancelled. The pre-merge copy was not saved.',
+          }[outcome],
+        );
+      },
+      {
+        title: '✕ The pre-merge copy was not saved',
+        text: 'The pre-merge copy was not saved. Try again.',
+      },
+    );
 
   const warnings = state.step === 'confirm' ? warningsOf(state.preview) : [];
 
@@ -536,8 +570,8 @@ export default function MergeScreen({
           role="alert"
           className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
         >
-          <p className="font-semibold">✕ Nothing was changed</p>
-          <p className="mt-1">{error}</p>
+          <p className="font-semibold">{error.title}</p>
+          <p className="mt-1">{error.text}</p>
         </div>
       )}
     </section>

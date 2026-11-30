@@ -99,7 +99,7 @@ describe('MergeScreen', () => {
     const alert = await screen.findByRole('region', { name: 'Check before merging' });
     expect(alert).toHaveTextContent('Check before merging');
     expect(alert).toHaveTextContent(/dated more than a day in the future/u);
-    expect(alert).toHaveTextContent('1 word will be deleted because their deck was deleted.');
+    expect(alert).toHaveTextContent('1 word will be deleted because its deck was deleted.');
     expect(alert).toHaveTextContent(/4 cards on this device will become inactive/u);
   });
 
@@ -432,6 +432,21 @@ describe('MergeScreen', () => {
     await user.click(await confirmBox());
     await user.click(screen.getByRole('button', { name: 'Merge' }));
     expect(await screen.findByText(`Last merge: ${inZone(deps.clock.now())}`)).toBeInTheDocument();
+  });
+
+  it('reports a failed save of the pre-merge copy as such, not as unchanged data', async () => {
+    const share = vi.fn<ShareFile>().mockRejectedValueOnce(new Error('share sheet crashed'));
+    const { user, other } = await setup(share);
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Save pre-merge copy' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The pre-merge copy was not saved. Try again.');
+    expect(alert).not.toHaveTextContent(/Nothing was changed|data was not changed/u);
   });
 
   it('closes from the done step', async () => {
