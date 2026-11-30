@@ -194,6 +194,37 @@ describe('ReviewScreen — saving', () => {
   });
 });
 
+describe('ReviewScreen — database errors', () => {
+  it('shows an error with a retry when the queue cannot be loaded on open', async () => {
+    const { repos, deps } = await setup();
+    vi.spyOn(repos.review, 'load').mockRejectedValueOnce(new Error('VersionError'));
+    const { user } = renderScreen(repos, deps.clock);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The cards could not be loaded from this device.',
+    );
+    expect(screen.queryByText('Loading cards…')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+  });
+
+  it('stays on the summary with an error when "Done" cannot end the session', async () => {
+    const { repos, deps } = await setup();
+    const finish = vi
+      .spyOn(repos.review, 'finishSession')
+      .mockRejectedValueOnce(new Error('QuotaExceededError'));
+    const { user, onHome } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The session could not be closed.');
+    expect(onHome).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(finish).toHaveBeenCalledTimes(2);
+    expect(onHome).toHaveBeenCalledOnce();
+  });
+});
+
 describe('ReviewScreen — end of the queue', () => {
   it('shows the session summary, and "Done" ends the session', async () => {
     const { repos, deps } = await setup();

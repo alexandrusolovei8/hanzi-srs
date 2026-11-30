@@ -95,6 +95,23 @@ describe('BackupPanel', () => {
     });
   });
 
+  it('says when the last backup date cannot be read, with a retry', async () => {
+    const ctx = setupRepos();
+    await ctx.repos.meta.set('lastExportAt', ctx.deps.clock.now());
+    vi.spyOn(ctx.repos.backup, 'lastExportAt').mockRejectedValueOnce(new Error('VersionError'));
+    render(
+      <BackupPanel
+        backup={ctx.repos.backup}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        onRestore={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/could not be read/u)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('today')).toBeInTheDocument();
+  });
+
   it('opens the restore screen', async () => {
     const { user, onRestore } = await renderPanel([]);
     await user.click(screen.getByRole('button', { name: /Restore from a backup file/u }));

@@ -27,19 +27,29 @@ export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
   const id = useId();
   const [state, setState] = useState<State>({ step: 'choose' });
   const [device, setDevice] = useState<DeviceDataCounts>();
+  const [deviceFailed, setDeviceFailed] = useState(false);
+  /** Bumped by "Try again" to count the current data again. */
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string>();
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void backup.deviceCounts().then((counts) => {
-      if (active) setDevice(counts);
-    });
+    backup.deviceCounts().then(
+      (counts) => {
+        if (!active) return;
+        setDevice(counts);
+        setDeviceFailed(false);
+      },
+      () => {
+        if (active) setDeviceFailed(true);
+      },
+    );
     return () => {
       active = false;
     };
-  }, [backup]);
+  }, [backup, attempt]);
 
   async function handleFile(file: File) {
     setBusy(true);
@@ -119,6 +129,20 @@ export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
             className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
           >
             <p className="font-semibold">This replaces ALL data on this device.</p>
+            {deviceFailed && !device && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <p>The data on this device could not be counted.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttempt((n) => n + 1);
+                  }}
+                  className="min-h-11 touch-manipulation rounded-lg border border-current px-4 font-medium"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
             {device && (
               <p className="mt-1 text-sm">
                 Your current {device.words} words and {device.reviewLogs} reviews will be deleted

@@ -108,9 +108,14 @@ export default function ReviewScreen({
 
   useEffect(() => {
     let active = true;
-    void review.load(timeZone).then((next) => {
-      if (active) show(next);
-    });
+    review.load(timeZone).then(
+      (next) => {
+        if (active) show(next);
+      },
+      () => {
+        if (active) setLoadError(LOAD_FAILED);
+      },
+    );
     return () => {
       active = false;
     };
@@ -134,7 +139,9 @@ export default function ReviewScreen({
     if (waitUntil === undefined) return;
     const timer = setTimeout(
       () => {
-        void reload();
+        reload().catch(() => {
+          setLoadError(LOAD_FAILED);
+        });
       },
       Math.max(0, waitUntil - clock.now()) + 1000,
     );
@@ -202,7 +209,13 @@ export default function ReviewScreen({
   }
 
   async function handleDone() {
-    await review.finishSession();
+    setError(undefined);
+    try {
+      await review.finishSession();
+    } catch {
+      setError('The session could not be closed. Try again.');
+      return;
+    }
     onHome();
   }
 
@@ -316,7 +329,7 @@ export default function ReviewScreen({
         <EmptyQueue
           state={state}
           now={clock.now()}
-          onRefresh={() => void reload()}
+          onRefresh={() => void reloadOrReport(LOAD_FAILED)}
           onHome={onHome}
           onDone={() => void handleDone()}
         />

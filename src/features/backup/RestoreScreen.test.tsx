@@ -98,6 +98,21 @@ describe('RestoreScreen', () => {
     expect(await db.words.count()).toBe(1);
   });
 
+  it('says when the current data cannot be counted, with a retry', async () => {
+    const ctx = setupRepos();
+    await addWords(ctx.repos, 'Mine', ['我']);
+    vi.spyOn(ctx.repos.backup, 'deviceCounts').mockRejectedValueOnce(new Error('VersionError'));
+    render(<RestoreScreen backup={ctx.repos.backup} onClose={vi.fn()} />);
+    const user = userEvent.setup();
+    await user.upload(fileInput(), await backupFile());
+
+    expect(
+      await screen.findByText('The data on this device could not be counted.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Your current 1 words and 0 reviews/u)).toBeInTheDocument();
+  });
+
   it('can go back to choose another file, or leave', async () => {
     const { user, onClose } = await renderScreen();
     await user.upload(fileInput(), await backupFile());

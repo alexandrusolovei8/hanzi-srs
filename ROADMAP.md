@@ -61,6 +61,7 @@ Manual check on iPhone (installed Home Screen app):
 - [x] Home screen with due counts, state navigation (no router), backup export (share sheet / download) with "Last backup" reminder, restore screen with explicit confirmation, `navigator.storage.persist()` (best effort)
 - [ ] M4b: settings screen (new cards per day, day cutoff, desired retention)
 - [ ] Subagent `test-writer` + `/code-review` on the M4 branch
+- [ ] Unify repository errors with `Result`: reads used by screens (`review.load`/`peek`, `backup.deviceCounts`/`lastExportAt`, `finishSession`) still throw on IndexedDB errors; screens catch them and show an error with "Try again" (code review, 2026-11-30). Return `Result<_, RepoError>` as CLAUDE.md asks, and give `ImportScreen`'s `decks.list()` (M2, no catch yet) the same treatment.
 
 **Status:** M4a done 2026-11-30 on `feat/m4-review` (not merged yet). 354 tests, ~99.8% line coverage on domain/db/importers. Review and restore are lazy chunks (review 8.6 KB, ts-fsrs FSRS-7 model 6.3 KB, loaded on first review).
 E2E deferred to M5: Playwright is added there (WebKit, iPhone viewport) and the M4 acceptance e2e ("complete a session, reload, due count updated") is written with it. Until then the same flow is covered by component tests over fake IndexedDB (resume after closing the app, leave and return mid-session, home recount).

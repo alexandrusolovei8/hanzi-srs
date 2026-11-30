@@ -26,13 +26,23 @@ function dueText({ queue }: ReviewOverview): string {
  */
 export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props) {
   const [overview, setOverview] = useState<ReviewOverview>();
+  const [failed, setFailed] = useState(false);
+  /** Bumped by "Try again" to run the effect again. */
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      void repos.review.peek(timeZone).then((next) => {
-        if (active) setOverview(next);
-      });
+      repos.review.peek(timeZone).then(
+        (next) => {
+          if (!active) return;
+          setOverview(next);
+          setFailed(false);
+        },
+        () => {
+          if (active) setFailed(true);
+        },
+      );
     };
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
@@ -43,7 +53,7 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
       active = false;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [repos, timeZone]);
+  }, [repos, timeZone, attempt]);
 
   const counts = overview?.queue.counts;
 
@@ -59,7 +69,20 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           Today
         </h2>
         <div role="status" aria-live="polite">
-          {overview ? (
+          {failed ? (
+            <div role="alert" className="flex flex-col gap-2">
+              <p>Your cards could not be read from this device.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttempt((n) => n + 1);
+                }}
+                className="min-h-11 touch-manipulation self-center rounded-lg border border-neutral-500 px-4 font-medium"
+              >
+                Try again
+              </button>
+            </div>
+          ) : overview ? (
             <>
               <p className="text-2xl font-semibold">{dueText(overview)}</p>
               {counts && overview.queue.cards.length > 0 && (

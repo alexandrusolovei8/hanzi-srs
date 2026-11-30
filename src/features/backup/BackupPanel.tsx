@@ -33,19 +33,29 @@ export function BackupPanel({
   share = shareOrDownload,
 }: Props) {
   const [lastExportAt, setLastExportAt] = useState<{ value: number | undefined }>();
+  const [readFailed, setReadFailed] = useState(false);
+  /** Bumped by "Try again" to run the effect again. */
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<BackupFile>();
   const [message, setMessage] = useState<string>();
 
   useEffect(() => {
     let active = true;
-    void backup.lastExportAt().then((value) => {
-      if (active) setLastExportAt({ value });
-    });
+    backup.lastExportAt().then(
+      (value) => {
+        if (!active) return;
+        setLastExportAt({ value });
+        setReadFailed(false);
+      },
+      () => {
+        if (active) setReadFailed(true);
+      },
+    );
     return () => {
       active = false;
     };
-  }, [backup]);
+  }, [backup, attempt]);
 
   async function deliver(file: BackupFile, retry: boolean) {
     const outcome = await share(new File([file.json], file.name, { type: 'application/json' }), {
@@ -88,6 +98,20 @@ export function BackupPanel({
       <h2 id="backup-title" className="text-lg font-semibold">
         Backup
       </h2>
+      {readFailed && !status && (
+        <div role="alert" className="flex flex-wrap items-center gap-2">
+          <p>Last backup: could not be read.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setAttempt((n) => n + 1);
+            }}
+            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+          >
+            Try again
+          </button>
+        </div>
+      )}
       {status && (
         <p>
           Last backup:{' '}
