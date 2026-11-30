@@ -182,6 +182,25 @@ describe('DrawingCanvas', () => {
     expect(removed).toEqual(expect.arrayContaining(['pointerup', 'pointercancel']));
   });
 
+  it('Undo or Clear tapped with another finger keeps the stroke in progress on screen', () => {
+    render(<DrawingCanvas characters={1} locked={false} />);
+    drawStroke([
+      [10, 10],
+      [20, 20],
+    ]);
+    fireEvent.pointerDown(canvas(), touch(1, 100, 100)); // still drawing
+    fireEvent.pointerMove(canvas(), touch(1, 150, 150));
+
+    calls = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Undo stroke' }));
+    expect(calls).toEqual(['clear 200x200', 'begin', 'move 100,100', 'line 150,150', 'stroke']);
+
+    calls = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' })); // nothing committed left
+    fireEvent.pointerUp(canvas(), touch(1, 150, 150));
+    expect(strokesLabel()).toBe('Your drawing: 1 stroke');
+  });
+
   it('a lost pointer capture ends the stroke like pointerup', () => {
     render(<DrawingCanvas characters={1} locked={false} />);
     fireEvent.pointerDown(canvas(), touch(1, 10, 10));

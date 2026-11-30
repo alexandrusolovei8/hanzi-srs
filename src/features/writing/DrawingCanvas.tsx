@@ -106,11 +106,15 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
     };
   }, [resize]);
 
-  // Undo / Clear / a finished stroke: redraw from the committed strokes.
+  // Undo / Clear / a finished stroke: redraw from the committed strokes, plus the stroke still in
+  // progress (Undo or Clear can be tapped with another finger while drawing).
   useEffect(() => {
     strokesRef.current = strokes;
     const ctx = context();
-    if (ctx && surfaceRef.current) redraw(ctx, strokes, surfaceRef.current);
+    const active = activeRef.current;
+    if (ctx && surfaceRef.current) {
+      redraw(ctx, active ? [...strokes, active.points] : strokes, surfaceRef.current);
+    }
   }, [strokes]);
 
   const stopWindowListeners = useCallback(() => {
