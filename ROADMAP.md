@@ -123,6 +123,17 @@ Canvas checks — covered by unit tests (fake 2D context, simulated Pointer Even
 - Apple Pencil works (pointerType `pen`) — unverified
 - Undo stroke / Clear are reachable one-handed below the canvas; the rating buttons stay in thumb reach after "Show answer" — unverified
 
+Code review of M5b (2026-11-30): seven findings fixed on `feat/m5-writing`, each with a test that reproduced it first.
+Deferred:
+
+- [ ] A word that becomes drawable after an edit (e.g. 5 characters shortened to 2) gets its production card only at the
+      next start, import or restore: `words.update` does not generate cards. Not reachable from the UI yet (no word editing
+      screen; the import "update changed" path does generate them). Fix with the word editing screen: generate the
+      missing cards inside the `words.update` transaction.
+- [ ] Theme change while a writing card is open: the stroke color is read only on resize, so after an automatic switch to
+      dark mode new strokes stay near-black on the dark background. Fix with the theme work (M5): read the color per
+      stroke or listen to `prefers-color-scheme` and redraw.
+
 **Acceptance:** Playwright e2e in WebKit with iPhone viewport (including the M4 review flow); works in airplane mode after first load.
 **Claude Code:** MCP (Playwright server) — Claude drives the real app, takes screenshots, verifies touch UI.
 **SE concept:** Extending the domain model (a second card kind) without breaking scheduling; UI theming with design tokens.
