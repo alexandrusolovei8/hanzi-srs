@@ -343,8 +343,11 @@ function PracticeSummary({ session }: { readonly session: PracticeSession<Review
       className="mx-auto grid grid-cols-2 gap-x-6 gap-y-1 text-left"
       aria-label="Practice summary"
     >
-      <dt>Answers</dt>
-      <dd className="text-right tabular-nums">{session.answers}</dd>
+      {/* Every term/value pair in a div group: a <dl> may hold groups or bare pairs, not both. */}
+      <div className="contents">
+        <dt>Answers</dt>
+        <dd className="text-right tabular-nums">{session.answers}</dd>
+      </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
           <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>

@@ -134,6 +134,20 @@ describe('PracticeScreen — recognition', () => {
     expect(onHome).not.toHaveBeenCalled();
   });
 
+  it('the summary is a valid description list: only div groups, each with one dt and one dd', async () => {
+    const ctx = await setup([word('一')]);
+    const { user } = renderScreen(ctx.repos);
+    await start(user);
+    await answer(user, 'Good');
+
+    const list = await screen.findByLabelText('Practice summary');
+    const children = [...list.children];
+    expect(children.map((c) => c.tagName)).toEqual(Array(children.length).fill('DIV'));
+    for (const group of children) {
+      expect([...group.children].map((c) => c.tagName)).toEqual(['DT', 'DD']);
+    }
+  });
+
   it('"Finish" is always there, so an all-"Again" batch can be stopped', async () => {
     const ctx = await setup([word('一')]);
     const { user, onHome } = renderScreen(ctx.repos);
