@@ -93,8 +93,16 @@ describe('App navigation', () => {
 
   it('opens the restore screen and returns home', async () => {
     const { user } = renderApp(setupRepos());
-    await user.click(await screen.findByRole('button', { name: /Restore from a backup file/u }));
+    await user.click(await screen.findByRole('button', { name: 'Restore backup…' }));
     expect(await screen.findByRole('heading', { name: 'Restore backup' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('opens the merge screen and returns home', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Merge backup…' }));
+    expect(await screen.findByRole('heading', { name: 'Merge backup' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '‹ Home' }));
     expect(await home()).toBeInTheDocument();
   });

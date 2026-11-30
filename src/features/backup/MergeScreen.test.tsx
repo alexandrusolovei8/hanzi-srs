@@ -1,0 +1,188 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { ImportCandidate } from '../../domain/importCandidate.ts';
+import { fakeClock, sequentialIds } from '../../domain/test-utils/fakes.ts';
+import { makeReviewLog } from '../../domain/test-utils/fixtures.ts';
+import { createRepositories } from '../../db/repositories/index.ts';
+import { createTestDb } from '../../db/test-utils/testDb.ts';
+import type { Repositories } from '../../db/repositories/index.ts';
+import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
+import type { ShareFile } from './BackupPanel.tsx';
+import MergeScreen from './MergeScreen.tsx';
+
+const DAY = 86_400_000;
+
+const candidate = (hanzi: string): ImportCandidate => ({
+  hanzi,
+  pinyin: '',
+  meaning: 'm',
+  tags: [],
+  provided: { pinyin: false, meaning: true, tags: false },
+});
+
+async function addWords(repos: Repositories, hanzi: string[]) {
+  const [deck] = await repos.decks.list();
+  const target = deck
+    ? ({ kind: 'existing', deckId: deck.id } as const)
+    : ({ kind: 'new', name: 'HSK 1' } as const);
+  unwrap(await repos.imports.commit(target, hanzi.map(candidate), { updateChanged: false }));
+}
+
+async function fileOf(repos: Repositories) {
+  const { json, name } = await repos.backup.createFile('UTC');
+  return new File([json], name, { type: 'application/json' });
+}
+
+/** This device and another one that started from the same data. */
+async function setup(share: ShareFile = vi.fn<ShareFile>()) {
+  const other = setupRepos();
+  await addWords(other.repos, ['你好']);
+  // Its own id sequence: real devices never generate the same UUIDs.
+  const deps = { clock: fakeClock(), newId: sequentialIds('this') };
+  const { db } = createTestDb();
+  const ctx = { db, deps, repos: createRepositories(db, deps) };
+  unwrap(await ctx.repos.backup.restore(await (await fileOf(other.repos)).text()));
+  const onClose = vi.fn();
+  render(<MergeScreen backup={ctx.repos.backup} timeZone="UTC" onClose={onClose} share={share} />);
+  return { ...ctx, other, onClose, share, user: userEvent.setup() };
+}
+
+const fileInput = () => screen.getByLabelText('Backup file (.json)');
+const confirmBox = () => screen.findByRole('checkbox', { name: /Merge this backup/u });
+
+describe('MergeScreen', () => {
+  it('explains merge vs restore and previews the changes without writing', async () => {
+    const { user, other, db } = await setup();
+    expect(screen.getByText(/merge in both directions/u)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
+    await addWords(other.repos, ['谢谢', '朋友']);
+
+    await user.upload(fileInput(), await fileOf(other.repos));
+
+    expect(await screen.findByText('Words: 2 new, 1 unchanged')).toBeInTheDocument();
+    expect(screen.getByText('Reviews: 0 new')).toBeInTheDocument();
+    expect(screen.queryByText('Check before merging')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Merge' })).toBeDisabled();
+    expect(await db.words.count()).toBe(1);
+  });
+
+  it('merges after the confirmation and then offers undo', async () => {
+    const { user, other, db } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();
+    expect(await db.words.count()).toBe(2);
+    expect(await screen.findByRole('button', { name: 'Undo merge…' })).toBeInTheDocument();
+  });
+
+  it('warns about future dates, deck cascades and cards that become inactive', async () => {
+    const { user, other, repos, deps } = await setup();
+    // This device adds a word to the deck; the other device (clock 2 days ahead) deletes the deck.
+    await addWords(repos, ['谢谢']);
+    other.deps.clock.set(deps.clock.now() + 2 * DAY);
+    const [deck] = await other.repos.decks.list();
+    unwrap(await other.repos.decks.softDelete(deck?.id ?? ''));
+
+    await user.upload(fileInput(), await fileOf(other.repos));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Check before merging');
+    expect(alert).toHaveTextContent(/dated more than a day in the future/u);
+    expect(alert).toHaveTextContent('1 word will be deleted because their deck was deleted.');
+    expect(alert).toHaveTextContent(/4 cards on this device will become inactive/u);
+  });
+
+  it('says when the device is full and changes nothing', async () => {
+    const { user, other, db } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    vi.spyOn(db.meta, 'put').mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'));
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    expect(await screen.findByText(/does not have enough free storage/u)).toBeInTheDocument();
+    expect(screen.getByText('✕ Nothing was changed')).toBeInTheDocument();
+    expect(await db.words.count()).toBe(1);
+  });
+
+  it('rejects a file that is not a backup', async () => {
+    const { user } = await setup();
+    await user.upload(fileInput(), new File(['{'], 'x.json', { type: 'application/json' }));
+    expect(await screen.findByText(/not a Hanzi SRS backup/u)).toBeInTheDocument();
+  });
+
+  it('before undoing, says how many reviews since the merge will be discarded', async () => {
+    const { user, other, db, deps } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await screen.findByText('✓ Backup merged');
+
+    const [card] = await db.cards.toArray();
+    if (!card) throw new Error('setup');
+    for (const id of ['r1', 'r2']) {
+      await db.reviewLogs.add(
+        makeReviewLog(deps, card, { id, reviewedAt: deps.clock.now() + DAY }),
+      );
+    }
+    await user.click(await screen.findByRole('button', { name: 'Undo merge…' }));
+    expect(
+      await screen.findByText(/2 reviews made since the merge will be discarded/u),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Undo merge' }));
+
+    expect(await screen.findByText(/Merge undone/u)).toBeInTheDocument();
+    expect(await db.words.count()).toBe(1);
+    expect(await db.reviewLogs.count()).toBe(0);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('can keep the merged data instead of undoing', async () => {
+    const { user, other, db } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo merge…' }));
+    expect(await screen.findByText(/No reviews were made since the merge/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep the merged data' }));
+    expect(await screen.findByRole('button', { name: 'Undo merge…' })).toBeInTheDocument();
+    expect(await db.words.count()).toBe(2);
+  });
+
+  it('saves the pre-merge copy through the share sheet, asking for another tap if needed', async () => {
+    const share = vi
+      .fn<ShareFile>()
+      .mockResolvedValueOnce('needs-tap')
+      .mockResolvedValueOnce('shared');
+    const { user, other } = await setup(share);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    await user.click(await screen.findByRole('button', { name: 'Save pre-merge copy' }));
+    expect(await screen.findByText(/Tap "Save pre-merge copy" again/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save pre-merge copy' }));
+    expect(await screen.findByText('Pre-merge copy saved.')).toBeInTheDocument();
+    expect(share).toHaveBeenLastCalledWith(expect.any(File), { retry: true });
+    const [file] = share.mock.calls[0] ?? [];
+    expect(file?.name).toBe('hanzi-srs-pre-merge-2026-01-01.json');
+  });
+
+  it('closes from the done step', async () => {
+    const { user, other, onClose } = await setup();
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

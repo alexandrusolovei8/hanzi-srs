@@ -14,6 +14,7 @@ import { getRepositories } from './services.ts';
 const ImportScreen = lazy(() => import('./features/import/ImportScreen.tsx'));
 const ReviewScreen = lazy(() => import('./features/review/ReviewScreen.tsx'));
 const RestoreScreen = lazy(() => import('./features/backup/RestoreScreen.tsx'));
+const MergeScreen = lazy(() => import('./features/backup/MergeScreen.tsx'));
 const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
 
 type Screen = 'home' | HomeTarget;
@@ -102,6 +103,9 @@ export function App({
       <Suspense fallback={<p role="status">Loading…</p>}>
         {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
         {screen === 'restore' && <RestoreScreen backup={repos.backup} onClose={goHome} />}
+        {screen === 'merge' && (
+          <MergeScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} share={share} />
+        )}
         {screen === 'practice' && (
           <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
         )}

@@ -14,6 +14,7 @@ async function renderPanel(outcomes: ShareOutcome[], lastExportDaysAgo?: number)
   }
   const share = vi.fn<ShareFile>(() => Promise.resolve(outcomes.shift() ?? 'shared'));
   const onRestore = vi.fn();
+  const onMerge = vi.fn();
   render(
     <BackupPanel
       backup={ctx.repos.backup}
@@ -21,10 +22,11 @@ async function renderPanel(outcomes: ShareOutcome[], lastExportDaysAgo?: number)
       timeZone="UTC"
       share={share}
       onRestore={onRestore}
+      onMerge={onMerge}
     />,
   );
   await screen.findByText(/Last backup:/u);
-  return { ...ctx, share, onRestore, user: userEvent.setup() };
+  return { ...ctx, share, onRestore, onMerge, user: userEvent.setup() };
 }
 
 const exportButton = () => screen.getByRole('button', { name: 'Export backup' });
@@ -105,6 +107,7 @@ describe('BackupPanel', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         onRestore={vi.fn()}
+        onMerge={vi.fn()}
       />,
     );
     expect(await screen.findByText(/could not be read/u)).toBeInTheDocument();
@@ -122,9 +125,17 @@ describe('BackupPanel', () => {
     expect(screen.queryByText(/could not be created/u)).not.toBeInTheDocument();
   });
 
-  it('opens the restore screen', async () => {
-    const { user, onRestore } = await renderPanel([]);
-    await user.click(screen.getByRole('button', { name: /Restore from a backup file/u }));
+  it('opens the restore (replace) and merge (combine) screens, each explained', async () => {
+    const { user, onRestore, onMerge } = await renderPanel([]);
+    const restore = screen.getByRole('button', { name: 'Restore backup…' });
+    const merge = screen.getByRole('button', { name: 'Merge backup…' });
+    expect(restore).toHaveAccessibleDescription('Replaces all data on this device.');
+    expect(merge).toHaveAccessibleDescription("Combines a backup with this device's data.");
+    expect(screen.getByText(/merge in both directions/u)).toBeInTheDocument();
+
+    await user.click(restore);
     expect(onRestore).toHaveBeenCalledOnce();
+    await user.click(merge);
+    expect(onMerge).toHaveBeenCalledOnce();
   });
 });
