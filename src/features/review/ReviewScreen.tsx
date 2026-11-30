@@ -11,6 +11,8 @@ import type { SessionSummary } from '../../domain/session.ts';
 import type { RepoError, Repositories, ReviewState } from '../../db/repositories/index.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
+import { answerAnnouncement } from '../writing/announce.ts';
+import { StudyCard } from '../writing/StudyCard.tsx';
 
 // ts-fsrs itself is only downloaded when the factory is first called (lazy chunk).
 const defaultSchedulerFactory = createTsFsrsSchedulerFactory();
@@ -177,8 +179,7 @@ export default function ReviewScreen({
   function handleReveal({ current }: ReviewState) {
     if (!current) return;
     setRevealed(true);
-    const { pinyin, meaning } = current.word;
-    setAnnouncement(`Answer: ${[pinyin, meaning || 'no meaning yet'].filter(Boolean).join(', ')}`);
+    setAnnouncement(answerAnnouncement(current));
   }
 
   /** Reloads the queue; on failure shows `message` with a retry instead of a card. */
@@ -270,27 +271,7 @@ export default function ReviewScreen({
 
       {state?.current && (
         <>
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-            <p lang="zh-Hans" className="text-7xl leading-tight font-medium break-all">
-              {state.current.word.hanzi}
-            </p>
-            {revealed && (
-              <div className="flex flex-col gap-2">
-                {state.current.word.pinyin && (
-                  <p lang="zh-Latn-pinyin" className="text-2xl">
-                    {state.current.word.pinyin}
-                  </p>
-                )}
-                {state.current.word.meaning ? (
-                  <p className="text-xl">{state.current.word.meaning}</p>
-                ) : (
-                  <p className="text-xl text-neutral-600 italic dark:text-neutral-400">
-                    No meaning yet
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+          <StudyCard item={state.current} revealed={revealed} />
 
           <div className="mt-auto">
             {revealed ? (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react';
-import type { Grade } from '../../domain/card.ts';
+import type { CardKind, Grade } from '../../domain/card.ts';
 import {
   answerPractice,
   nextPracticeBatch,
@@ -12,6 +12,8 @@ import type { PracticeDeck, Repositories, ReviewItem } from '../../db/repositori
 import { systemRandom } from '../../platform/system.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
+import { answerAnnouncement } from '../writing/announce.ts';
+import { StudyCard } from '../writing/StudyCard.tsx';
 
 export interface PracticeScreenProps {
   readonly practice: Repositories['practice'];
@@ -22,15 +24,26 @@ export interface PracticeScreenProps {
 
 const LOAD_FAILED = 'The cards could not be loaded from this device.';
 
-/** The batch in progress, or its summary once finished. */
+/** The practisable cards of the topic, per mode. */
+type Decks = Readonly<Record<CardKind, PracticeDeck>>;
+
+/** Choosing a mode, a batch in progress, or its summary. */
 type Phase =
-  | { readonly kind: 'active'; readonly session: PracticeSession<ReviewItem> }
-  | { readonly kind: 'summary'; readonly session: PracticeSession<ReviewItem> };
+  | { readonly kind: 'choose' }
+  | {
+      readonly kind: 'active' | 'summary';
+      readonly mode: CardKind;
+      readonly session: PracticeSession<ReviewItem>;
+    };
+
+const SECONDARY =
+  'min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium disabled:opacity-40';
 
 /**
- * Free practice: random batches of the topic's cards, outside the schedule. Ratings only move the
- * card within the batch ("Again" brings it back at the end); nothing is saved — no FSRS update, no
- * ReviewLog, no daily limit. "Finish" is always available, so an all-"Again" batch cannot trap you.
+ * Free practice: pick a mode (Recognition or Writing), then random batches of the topic's cards,
+ * outside the schedule. Ratings only move the card within the batch ("Again" brings it back at
+ * the end); nothing is saved — no FSRS update, no ReviewLog, no daily limit. "Finish" is always
+ * available, so an all-"Again" batch cannot trap you.
  */
 export default function PracticeScreen({
   practice,
@@ -38,34 +51,23 @@ export default function PracticeScreen({
   random = systemRandom,
 }: PracticeScreenProps) {
   const id = useId();
-  const [deck, setDeck] = useState<PracticeDeck>();
+  const [decks, setDecks] = useState<Decks>();
   const [loadError, setLoadError] = useState(false);
   /** Bumped by "Try again" to load again. */
   const [attempt, setAttempt] = useState(0);
-  /** What is left of the shuffled deck for the next batches. */
+  /** What is left of the shuffled deck of the current mode for the next batches. */
   const [pool, setPool] = useState<readonly ReviewItem[]>([]);
-  const [phase, setPhase] = useState<Phase>();
+  const [phase, setPhase] = useState<Phase>({ kind: 'choose' });
   const [revealed, setRevealed] = useState(false);
   const [announcement, setAnnouncement] = useState('');
 
-  const startBatch = useCallback(
-    (items: readonly ReviewItem[], currentPool: readonly ReviewItem[]) => {
-      const next = nextPracticeBatch(currentPool, items, random);
-      setPool(next.pool);
-      setPhase({ kind: 'active', session: startPractice(next.batch) });
-      setRevealed(false);
-    },
-    [random],
-  );
-
   useEffect(() => {
     let active = true;
-    practice.load().then(
-      (loaded) => {
+    Promise.all([practice.load('recognition'), practice.load('production')]).then(
+      ([recognition, production]) => {
         if (!active) return;
-        setDeck(loaded);
+        setDecks({ recognition, production });
         setLoadError(false);
-        startBatch(loaded.items, []);
       },
       () => {
         if (active) setLoadError(true);
@@ -74,42 +76,57 @@ export default function PracticeScreen({
     return () => {
       active = false;
     };
-  }, [practice, attempt, startBatch]);
+  }, [practice, attempt]);
 
-  const current = phase?.kind === 'active' ? phase.session.queue[0] : undefined;
+  const startBatch = useCallback(
+    (mode: CardKind, items: readonly ReviewItem[], currentPool: readonly ReviewItem[]) => {
+      const next = nextPracticeBatch(currentPool, items, random);
+      setPool(next.pool);
+      setPhase({ kind: 'active', mode, session: startPractice(next.batch) });
+      setRevealed(false);
+    },
+    [random],
+  );
+
+  function chooseMode(mode: CardKind) {
+    if (decks) startBatch(mode, decks[mode].items, []);
+  }
+
+  const current = phase.kind === 'active' ? phase.session.queue[0] : undefined;
 
   function handleReveal(item: ReviewItem) {
     setRevealed(true);
-    const { pinyin, meaning } = item.word;
-    setAnnouncement(`Answer: ${[pinyin, meaning || 'no meaning yet'].filter(Boolean).join(', ')}`);
+    setAnnouncement(answerAnnouncement(item));
   }
 
   function handleAnswer(item: ReviewItem, grade: Grade) {
-    if (phase?.kind !== 'active' || phase.session.queue[0] !== item) return; // double tap
+    if (phase.kind !== 'active' || phase.session.queue[0] !== item) return; // double tap
     const session = answerPractice(phase.session, grade);
     setRevealed(false);
     if (session.queue.length === 0) {
-      setPhase({ kind: 'summary', session });
+      setPhase({ kind: 'summary', mode: phase.mode, session });
       setAnnouncement(`${GRADE_LABEL[grade]}. Batch complete.`);
     } else {
-      setPhase({ kind: 'active', session });
+      setPhase({ kind: 'active', mode: phase.mode, session });
       const n = session.queue.length;
       setAnnouncement(`${GRADE_LABEL[grade]}. ${n === 1 ? '1 card' : `${String(n)} cards`} left.`);
     }
   }
 
   function handleFinish() {
-    if (phase?.kind !== 'active') return;
+    if (phase.kind !== 'active') return;
     if (phase.session.answers === 0) {
-      onHome();
+      setPhase({ kind: 'choose' }); // nothing to sum up: back to the choice
       return;
     }
-    setPhase({ kind: 'summary', session: phase.session });
+    setPhase({ kind: 'summary', mode: phase.mode, session: phase.session });
     setAnnouncement('Practice finished.');
   }
 
   const titleId = `${id}-title`;
-  const left = phase?.kind === 'active' ? phase.session.queue.length : 0;
+  const left = phase.kind === 'active' ? phase.session.queue.length : 0;
+  const topic = decks?.recognition.topic;
+  const empty = decks !== undefined && decks.recognition.items.length === 0;
 
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
@@ -130,9 +147,9 @@ export default function PracticeScreen({
         )}
       </ScreenHeader>
 
-      {deck?.topic && (
+      {topic && (
         <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
-          Topic: {deck.topic.name}
+          Topic: {topic.name}
         </p>
       )}
 
@@ -155,9 +172,9 @@ export default function PracticeScreen({
         </div>
       )}
 
-      {!deck && !loadError && <p role="status">Loading cards…</p>}
+      {!decks && !loadError && <p role="status">Loading cards…</p>}
 
-      {deck && deck.items.length === 0 && (
+      {empty && (
         <div className="flex flex-1 flex-col gap-4">
           <div className="flex flex-1 flex-col justify-center gap-3 text-center">
             <h2 className="text-2xl font-bold">Nothing to practise</h2>
@@ -169,32 +186,22 @@ export default function PracticeScreen({
         </div>
       )}
 
+      {decks && !empty && phase.kind === 'choose' && (
+        <ModeChoice decks={decks} onChoose={chooseMode} />
+      )}
+
       {current && (
         <>
           <p className="text-center text-sm text-neutral-600 dark:text-neutral-400">
             Practice does not change your review schedule.
           </p>
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-            <p lang="zh-Hans" className="text-7xl leading-tight font-medium break-all">
-              {current.word.hanzi}
-            </p>
-            {revealed && (
-              <div className="flex flex-col gap-2">
-                {current.word.pinyin && (
-                  <p lang="zh-Latn-pinyin" className="text-2xl">
-                    {current.word.pinyin}
-                  </p>
-                )}
-                {current.word.meaning ? (
-                  <p className="text-xl">{current.word.meaning}</p>
-                ) : (
-                  <p className="text-xl text-neutral-600 italic dark:text-neutral-400">
-                    No meaning yet
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+          {/* Keyed per answer: the same card can come straight back after "Again" (a batch of
+              one), and it must start with a blank canvas. */}
+          <StudyCard
+            key={phase.kind === 'active' ? phase.session.answers : 0}
+            item={current}
+            revealed={revealed}
+          />
 
           <div className="mt-auto">
             {revealed ? (
@@ -231,7 +238,7 @@ export default function PracticeScreen({
         </>
       )}
 
-      {deck && phase?.kind === 'summary' && (
+      {decks && phase.kind === 'summary' && (
         <div className="flex flex-1 flex-col gap-4">
           <div className="flex flex-1 flex-col justify-center gap-3 text-center">
             <h2 className="text-2xl font-bold">Practice finished</h2>
@@ -241,23 +248,92 @@ export default function PracticeScreen({
           <button
             type="button"
             onClick={() => {
-              startBatch(deck.items, pool);
+              startBatch(phase.mode, decks[phase.mode].items, pool);
             }}
             className={`${BIG_BUTTON} bg-red-700`}
           >
             Practice{' '}
-            {Math.min(PRACTICE_BATCH_SIZE, pool.length > 0 ? pool.length : deck.items.length)} more
+            {Math.min(
+              PRACTICE_BATCH_SIZE,
+              pool.length > 0 ? pool.length : decks[phase.mode].items.length,
+            )}{' '}
+            more
           </button>
-          <button
-            type="button"
-            onClick={onHome}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
-          >
-            Done
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPhase({ kind: 'choose' });
+              }}
+              className={SECONDARY}
+            >
+              Change mode
+            </button>
+            <button type="button" onClick={onHome} className={SECONDARY}>
+              Done
+            </button>
+          </div>
         </div>
       )}
     </section>
+  );
+}
+
+function ModeChoice({
+  decks,
+  onChoose,
+}: {
+  readonly decks: Decks;
+  readonly onChoose: (mode: CardKind) => void;
+}) {
+  const id = useId();
+  const recognition = decks.recognition.items.length;
+  const writing = decks.production.items.length;
+  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+  return (
+    <div className="flex flex-1 flex-col gap-4">
+      <div className="flex flex-1 flex-col justify-center gap-2 text-center">
+        <h2 className="text-2xl font-bold">What do you want to practise?</h2>
+        <p className="text-neutral-600 dark:text-neutral-400">
+          Practice does not change your review schedule.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <button
+          type="button"
+          aria-describedby={`${id}-recognition`}
+          onClick={() => {
+            onChoose('recognition');
+          }}
+          className={`${BIG_BUTTON} bg-red-700`}
+        >
+          Recognition
+        </button>
+        <p id={`${id}-recognition`} className="text-center text-sm">
+          {recognition} {plural(recognition, 'card', 'cards')}: see the hanzi, recall pinyin and
+          meaning.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <button
+          type="button"
+          aria-describedby={`${id}-writing`}
+          disabled={writing === 0}
+          onClick={() => {
+            onChoose('production');
+          }}
+          className={`${BIG_BUTTON} bg-sky-700`}
+        >
+          Writing
+        </button>
+        <p id={`${id}-writing`} className="text-center text-sm">
+          {writing > 0
+            ? `${String(writing)} ${plural(writing, 'word', 'words')}: see pinyin and meaning, write the hanzi.`
+            : 'No words to write yet: a word needs a meaning (up to 4 characters) and must have been seen in review first.'}
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -267,8 +343,11 @@ function PracticeSummary({ session }: { readonly session: PracticeSession<Review
       className="mx-auto grid grid-cols-2 gap-x-6 gap-y-1 text-left"
       aria-label="Practice summary"
     >
-      <dt>Answers</dt>
-      <dd className="text-right tabular-nums">{session.answers}</dd>
+      {/* Every term/value pair in a div group: a <dl> may hold groups or bare pairs, not both. */}
+      <div className="contents">
+        <dt>Answers</dt>
+        <dd className="text-right tabular-nums">{session.answers}</dd>
+      </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
           <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>

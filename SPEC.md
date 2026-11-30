@@ -18,7 +18,7 @@
 | Import        | UTF-8 CSV file with header `hanzi,pinyin,meaning,tags` (comma/semicolon/tab auto-detected). Preview before commit, dedupe by deck + hanzi. |
 | Enrichment    | Missing pinyin → `pinyin-pro`. Missing meaning stays empty (CC-CEDICT lookup: future version). User can edit any field.                    |
 | Review (FSRS) | `ts-fsrs` scheduling. Ratings Again/Hard/Good/Easy. Every review appends a `ReviewLog`.                                                    |
-| Card kinds    | `recognition`: hanzi → meaning + pinyin. `production`: meaning → write hanzi by hand, reveal, self-assess (no Hanzi Writer).               |
+| Card kinds    | `recognition`: hanzi → meaning + pinyin. `production`: pinyin + meaning → write hanzi by hand, reveal, self-assess (no Hanzi Writer).      |
 | Free practice | Practice outside the schedule, no consequences (no FSRS, no ReviewLog). Stroke-order checking (Hanzi Writer): future version.              |
 | Topic         | A topic is a deck. Home selects all decks or one; review and free practice follow it.                                                      |
 | Backup        | Export/import full JSON backup with `schemaVersion`. Periodic reminder. Import can merge with existing data.                               |
@@ -68,12 +68,20 @@ every qualifying word gets one at once: many new cards appear together. They are
 (one limit for both kinds, counted from the ReviewLog) and by the rule that a production card waits until the word's
 recognition card has left New — so the daily workload does not jump, but the "new" backlog grows.
 
+- Eligibility (`domain/production.ts`): `isDrawable` at generation; `canProduce` (still drawable and has a meaning) every
+  time the queue is built, so a tag or meaning change hides or shows the card without deleting it.
+- Siblings: once any card of a word was rated in the study day (any state, relearning included), the word's other cards
+  wait until the next study day; a card that was itself rated today keeps going (learning steps).
+- Screen: "Write the word" with pinyin and meaning above a canvas (Pointer Events, normalized strokes, never saved);
+  "Show answer" shows the hanzi large above the canvas, whose drawing stays as it was, then Again/Hard/Good/Easy.
+
 **Topic.** Device-local selection in `meta` (`topic: { deckId }`, absent = all decks), not in backups. A deck that no longer
 exists reads as "all decks" and the selection is forgotten. The queue is limited to the topic's words; the new-card limit
 stays global across topics.
 
-**Free practice.** Random batches of 20 cards of the topic (New included), read in one read-only transaction; the session
-lives in memory only. "Again" sends the card to the end of the batch; "Finish" is always available.
+**Free practice.** First choose a mode: Recognition (every recognition card of the topic, New included) or Writing (production
+cards that pass the same eligibility as the queue, without the sibling rule). Random batches of 20, read in one read-only
+transaction; the session lives in memory only. "Again" sends the card to the end of the batch; "Finish" is always available.
 
 **FSRS alignment** (installed `ts-fsrs` 6.0.0; its resolved public types were diffed against 6.0.1 and are identical, 2026-11-28): field names follow ts-fsrs v6
 (`dueAt`, `lastReviewAt`, `scheduledDays`, `learningStep`, `stabilityFast`); model is **FSRS-7**

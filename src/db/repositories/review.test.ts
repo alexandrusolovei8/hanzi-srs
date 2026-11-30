@@ -259,6 +259,126 @@ describe('ReviewRepository.peek — read-only overview for the home screen', () 
   });
 });
 
+describe('ReviewRepository — production cards (M5)', () => {
+  const withMeaning = (hanzi: string, meaning: string): ImportCandidate => ({
+    ...candidate(hanzi),
+    meaning,
+    provided: { pinyin: false, meaning: true, tags: false },
+  });
+
+  async function appWithMeanings(...words: [string, string][]) {
+    const app = openApp();
+    unwrap(
+      await app.repos.imports.commit(
+        { kind: 'new', name: 'HSK 1' },
+        words.map(([h, m]) => withMeaning(h, m)),
+        { updateChanged: false },
+      ),
+    );
+    return app;
+  }
+
+  const kindsOf = (state: { queue: { cards: readonly { kind: string }[] } }) =>
+    state.queue.cards.map((c) => c.kind);
+
+  it('a word is written only after it was seen, and never twice in one study day', async () => {
+    const app = await appWithMeanings(['你好', 'hello']);
+    const fsrs = await scheduler();
+
+    // Day 1: only the recognition card (production waits until recognition leaves New).
+    let state = await app.repos.review.load(TZ);
+    expect(kindsOf(state)).toEqual(['recognition']);
+    const recognition = state.queue.cards[0];
+    if (!recognition) throw new Error('setup');
+    unwrap(await app.repos.review.rate(fsrs, recognition.id, Grade.Easy, 1000)); // → Review
+
+    // Recognition left New, but the word was already shown today: production waits.
+    state = await app.repos.review.load(TZ);
+    expect(state.queue.cards).toEqual([]);
+    expect((await app.repos.review.peek(TZ)).queue.counts.new).toBe(0);
+
+    // Day 2: production is offered as a new card, and recognition is not due yet.
+    app.deps.clock.advance(DAY_MS);
+    state = await app.repos.review.load(TZ);
+    expect(kindsOf(state)).toEqual(['production']);
+    expect(state.current?.word.hanzi).toBe('你好');
+  });
+
+  it('relearning the recognition card today also holds the production card', async () => {
+    const app = await appWithMeanings(['你好', 'hello']);
+    const fsrs = await scheduler();
+    const [recognition] = (await app.repos.review.load(TZ)).queue.cards;
+    if (!recognition) throw new Error('setup');
+    const graduated = unwrap(await app.repos.review.rate(fsrs, recognition.id, Grade.Easy, 1000));
+
+    // Later, on the day the recognition card is due again: it lapses (relearning).
+    app.deps.clock.set(graduated.dueAt);
+    let state = await app.repos.review.load(TZ);
+    // Both siblings are studiable this day; the production card is new, recognition due.
+    expect(kindsOf(state).sort()).toEqual(['production', 'recognition']);
+    unwrap(await app.repos.review.rate(fsrs, recognition.id, Grade.Again, 1000));
+
+    state = await app.repos.review.load(TZ);
+    expect(kindsOf(state)).toEqual(['recognition']); // relearning; production held
+  });
+
+  it('a learning step that crosses the day cutoff is not held by its sibling', async () => {
+    const app = await appWithMeanings(['你好', 'hello']);
+    const fsrs = await scheduler();
+    // 03:58 Madrid (cutoff 04:00): first look at the word, rated Good → Learning, due 04:08.
+    app.deps.clock.set(Date.UTC(2026, 2, 3, 2, 58));
+    const [recognition] = (await app.repos.review.load(TZ)).queue.cards;
+    if (!recognition) throw new Error('setup');
+    const learning = unwrap(await app.repos.review.rate(fsrs, recognition.id, Grade.Good, 1000));
+    expect(learning.state).toBe(CardState.Learning);
+    expect(learning.dueAt).toBe(Date.UTC(2026, 2, 3, 3, 8)); // 10-minute step
+
+    // 04:01, a new study day: the production card is eligible now and is shown first.
+    app.deps.clock.set(Date.UTC(2026, 2, 3, 3, 1));
+    let state = await app.repos.review.load(TZ);
+    expect(kindsOf(state)).toEqual(['production']);
+    unwrap(await app.repos.review.rate(fsrs, state.queue.cards[0]?.id ?? '', Grade.Good, 1000));
+
+    // When the recognition step is due, it is still shown that day.
+    app.deps.clock.set(learning.dueAt);
+    state = await app.repos.review.load(TZ);
+    expect(state.queue.cards.map((c) => c.id)).toContain(recognition.id);
+  });
+
+  it('the new-card limit is shared by both kinds', async () => {
+    const app = await appWithMeanings(['一', 'one'], ['二', 'two'], ['三', 'three']);
+    const fsrs = await scheduler();
+    const settings = { ...DEFAULT_QUEUE_SETTINGS, newPerDay: 2 };
+
+    // Day 1: two new recognition cards use the whole limit.
+    for (const card of (await app.repos.review.load(TZ, settings)).queue.cards) {
+      unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Easy, 1000));
+    }
+    // Day 2: two production cards are now eligible, plus the third recognition card;
+    // still only two new cards in total.
+    app.deps.clock.advance(DAY_MS);
+    const state = await app.repos.review.load(TZ, settings);
+    expect(state.queue.counts).toEqual({ learning: 0, review: 0, new: 2 });
+    expect(kindsOf(state)).toContain('production');
+  });
+
+  it('skips production cards of words without a meaning or no longer drawable', async () => {
+    const app = await appWithMeanings(['你好', ''], ['谢谢', 'thanks']);
+    const fsrs = await scheduler();
+    for (const card of (await app.repos.review.load(TZ)).queue.cards) {
+      unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Easy, 1000));
+    }
+    const [deck] = await app.repos.decks.list();
+    const xiexie = (await app.repos.words.listByDeck(deck?.id ?? '')).find(
+      (w) => w.hanzi === '谢谢',
+    );
+    unwrap(await app.repos.words.update(xiexie?.id ?? '', { tags: ['sentence'] }));
+
+    app.deps.clock.advance(DAY_MS);
+    expect((await app.repos.review.load(TZ)).queue.cards).toEqual([]);
+  });
+});
+
 describe('ReviewRepository — topic (one deck or all decks)', () => {
   /** Two decks: HSK 1 with 一 二 三, Food with 米 面. */
   async function appWithTwoDecks() {

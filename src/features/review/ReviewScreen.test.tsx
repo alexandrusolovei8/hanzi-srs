@@ -5,6 +5,7 @@ import { CardState, Grade, type Card } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import { err } from '../../domain/result.ts';
 import type { SchedulerFactory } from '../../domain/scheduler.ts';
+import { makeReviewLog } from '../../domain/test-utils/fixtures.ts';
 import { createRepositories, type Repositories } from '../../db/repositories/index.ts';
 import { createTestDb } from '../../db/test-utils/testDb.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
@@ -112,6 +113,49 @@ describe('ReviewScreen — one card', () => {
     expect(rate).toHaveBeenCalledWith(expect.anything(), card?.id, grade, 4000);
     await waitFor(async () => {
       expect(await repos.reviewLogs.listByCard(card?.id ?? '')).toHaveLength(1);
+    });
+  });
+});
+
+describe('ReviewScreen — writing (production) card', () => {
+  /** 你好 seen in review on an earlier day: today only its production card is due (new). */
+  async function productionDue() {
+    const ctx = await setup();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const recognition = (await ctx.repos.cards.listActive()).find((c) => c.kind === 'recognition');
+    if (!recognition) throw new Error('setup');
+    await ctx.db.cards.update(recognition.id, {
+      state: CardState.Review,
+      dueAt: ctx.deps.clock.now() + 10 * 24 * 60 * MINUTE,
+    } satisfies Partial<Card>);
+    return ctx;
+  }
+
+  it('asks for the hanzi from pinyin and meaning, with a canvas', async () => {
+    const { repos, deps } = await productionDue();
+    renderScreen(repos, deps.clock);
+    expect(await screen.findByText('Write the word')).toBeInTheDocument();
+    expect(screen.getByText('nǐ hǎo')).toBeInTheDocument();
+    expect(screen.getByText('hello')).toBeInTheDocument();
+    expect(screen.queryByText('你好')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Your drawing: 0 strokes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+
+  it('"Show answer" reveals the hanzi and locks the drawing; the rating is saved for that card', async () => {
+    const { repos, deps } = await productionDue();
+    const { user } = renderScreen(repos, deps.clock);
+    const production = (await repos.cards.listActive()).find((c) => c.kind === 'production');
+
+    await revealed(user);
+    expect(screen.getByText('你好')).toHaveAttribute('lang', 'zh-Hans');
+    expect(screen.getByRole('img', { name: /^Your drawing/u })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Answer: 你好');
+
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await waitFor(async () => {
+      expect(await repos.reviewLogs.listByCard(production?.id ?? '')).toHaveLength(1);
     });
   });
 });
@@ -271,11 +315,14 @@ describe('ReviewScreen — end of the queue', () => {
 
   it('says when only learning cards are left and when the next one is due', async () => {
     const { repos, deps, db } = await setup();
-    const [card] = await repos.cards.listActive();
-    await db.cards.update(card?.id ?? '', {
+    const card = (await repos.cards.listActive()).find((c) => c.kind === 'recognition');
+    if (!card) throw new Error('setup');
+    await db.cards.update(card.id, {
       state: CardState.Learning,
       dueAt: deps.clock.now() + 30 * MINUTE,
     } satisfies Partial<Card>);
+    // It left New with a rating today, so its production sibling waits until tomorrow.
+    await db.reviewLogs.add(makeReviewLog(deps, card, { reviewedAt: deps.clock.now() }));
     const { user } = renderScreen(repos, deps.clock);
     expect(
       await screen.findByRole('heading', { name: 'Only learning cards are left' }),
