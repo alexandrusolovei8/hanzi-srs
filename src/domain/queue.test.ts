@@ -125,6 +125,24 @@ describe('buildQueue — learn-ahead window and "come back later"', () => {
   });
 });
 
+describe('buildQueue — invalid interleave setting', () => {
+  it('terminates and keeps every card when reviewsPerNew is 0, negative or not a number', () => {
+    const review = card(CardState.Review, NOW - HOUR);
+    const review2 = card(CardState.Review, NOW - MINUTE);
+    const fresh = card(CardState.New, NOW);
+    for (const reviewsPerNew of [0, -1, Number.NaN]) {
+      const settings = { ...DEFAULT_QUEUE_SETTINGS, reviewsPerNew };
+      // Reviews left after the new cards run out: the case that never returned.
+      expect(ids(queue([review], { settings }).cards)).toEqual([review.id]);
+      expect(ids(queue([review, review2, fresh], { settings }).cards)).toEqual([
+        review.id,
+        fresh.id,
+        review2.id,
+      ]);
+    }
+  });
+});
+
 describe('countNewIntroduced (from the append-only ReviewLog)', () => {
   it('counts each card whose pre-review state was New, inside the study day, once', () => {
     const deps = fakeDeps();

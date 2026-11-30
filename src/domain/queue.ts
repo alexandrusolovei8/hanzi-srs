@@ -87,7 +87,10 @@ export function buildQueue(input: QueueInput): ReviewQueue {
     : { cards: queue, counts };
 }
 
-function interleave(reviews: readonly Card[], fresh: readonly Card[], every: number): Card[] {
+function interleave(reviews: readonly Card[], fresh: readonly Card[], setting: number): Card[] {
+  // At least one review per round, or the loop never ends once the new cards run out (0, a
+  // negative value or NaN would push no review). Settings become user-editable in M4b.
+  const every = Number.isFinite(setting) && setting >= 1 ? Math.floor(setting) : 1;
   const out: Card[] = [];
   let r = 0;
   let n = 0;
