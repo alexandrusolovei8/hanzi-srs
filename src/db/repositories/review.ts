@@ -7,6 +7,7 @@ import {
 } from '../../domain/day.ts';
 import { isDeleted, type EntityDeps } from '../../domain/entity.ts';
 import type { ReviewSession } from '../../domain/meta.ts';
+import type { Word } from '../../domain/word.ts';
 import {
   buildQueue,
   countNewIntroduced,
@@ -21,10 +22,18 @@ import type { HanziDb } from '../database.ts';
 import type { RepoError } from './errors.ts';
 import { createMetaRepository } from './meta.ts';
 
+/** The card to show now, with the word it asks about. */
+export interface ReviewItem {
+  readonly card: Card;
+  readonly word: Word;
+}
+
 export interface ReviewState {
   readonly day: StudyDay;
   readonly session: ReviewSession;
   readonly queue: ReviewQueue;
+  /** The first card of the queue with its word; undefined when the queue is empty. */
+  readonly current: ReviewItem | undefined;
   readonly summary: SessionSummary;
 }
 
@@ -66,19 +75,24 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
   return {
     daySettings,
 
-    /** Loads (or starts / resumes) today's session and the current queue, in one read transaction. */
+    /** Loads (or starts / resumes) today's session and the current queue, in one transaction. */
     async load(
       defaultTimeZone: string,
       settings: QueueSettings = DEFAULT_QUEUE_SETTINGS,
     ): Promise<ReviewState> {
-      return db.transaction('rw', [db.cards, db.reviewLogs, db.meta], async () => {
+      return db.transaction('rw', [db.words, db.cards, db.reviewLogs, db.meta], async () => {
         const now = deps.clock.now();
         const day = studyDay(now, await daySettings(defaultTimeZone));
         const session = await currentSession(day, now);
-        const [cards, todayLogs] = await Promise.all([
+        const [words, allCards, todayLogs] = await Promise.all([
+          db.words.filter((w) => !isDeleted(w)).toArray(),
           db.cards.filter((c) => !isDeleted(c)).toArray(),
           db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
         ]);
+        // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
+        // (e.g. a hand-edited backup): a card is never shown without its word.
+        const wordById = new Map(words.map((w) => [w.id, w]));
+        const cards = allCards.filter((c) => wordById.has(c.wordId));
         const queue = buildQueue({
           cards,
           now,
@@ -87,7 +101,10 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
           settings,
         });
         const sessionLogs = todayLogs.filter((l: ReviewLog) => l.reviewedAt >= session.startedAt);
-        return { day, session, queue, summary: summarizeSession(sessionLogs) };
+        const first = queue.cards[0];
+        const word = first && wordById.get(first.wordId);
+        const current = first && word ? { card: first, word } : undefined;
+        return { day, session, queue, current, summary: summarizeSession(sessionLogs) };
       });
     },
 

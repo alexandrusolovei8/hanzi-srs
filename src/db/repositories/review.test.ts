@@ -6,6 +6,7 @@ import { DEFAULT_QUEUE_SETTINGS } from '../../domain/queue.ts';
 import { err } from '../../domain/result.ts';
 import { DEFAULT_SCHEDULER_SETTINGS, type Scheduler } from '../../domain/scheduler.ts';
 import { fakeClock, sequentialIds } from '../../domain/test-utils/fakes.ts';
+import { makeCard } from '../../domain/test-utils/fixtures.ts';
 import { createRepositories } from './index.ts';
 import { createTestDb } from '../test-utils/testDb.ts';
 import { unwrap } from '../test-utils/setup.ts';
@@ -204,5 +205,31 @@ describe('review session, end to end with a simulated clock and real FSRS', () =
       timeZone: 'Asia/Shanghai',
       cutoffHour: 0,
     });
+  });
+});
+
+describe('ReviewRepository.load — the current item', () => {
+  it('returns the first queued card together with its word', async () => {
+    const app = await appWithWords('你好', '谢谢');
+    const state = await app.repos.review.load(TZ);
+    expect(state.current?.card).toEqual(state.queue.cards[0]);
+    expect(state.current?.word.hanzi).toBe('你好');
+    expect(state.current?.word.id).toBe(state.current?.card.wordId);
+  });
+
+  it('is undefined when nothing is due', async () => {
+    const app = openApp();
+    const state = await app.repos.review.load(TZ);
+    expect(state.queue.cards).toEqual([]);
+    expect(state.current).toBeUndefined();
+  });
+
+  it('never queues a card whose word is missing (inconsistent data)', async () => {
+    const app = await appWithWords('你好');
+    // An orphan card, older than the real one, so it would otherwise come first.
+    await app.db.cards.add(makeCard(app.deps, 'no-such-word', 'recognition', { createdAt: 0 }));
+    const state = await app.repos.review.load(TZ);
+    expect(state.queue.counts.new).toBe(1);
+    expect(state.current?.word.hanzi).toBe('你好');
   });
 });

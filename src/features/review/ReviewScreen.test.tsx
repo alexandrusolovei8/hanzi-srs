@@ -1,0 +1,241 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { CardState, Grade, type Card } from '../../domain/card.ts';
+import type { ImportCandidate } from '../../domain/importCandidate.ts';
+import { err } from '../../domain/result.ts';
+import type { SchedulerFactory } from '../../domain/scheduler.ts';
+import { createRepositories, type Repositories } from '../../db/repositories/index.ts';
+import { createTestDb } from '../../db/test-utils/testDb.ts';
+import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
+import ReviewScreen from './ReviewScreen.tsx';
+
+const MINUTE = 60_000;
+
+const word = (hanzi: string, pinyin: string, meaning: string): ImportCandidate => ({
+  hanzi,
+  pinyin,
+  meaning,
+  tags: [],
+  provided: { pinyin: true, meaning: true, tags: false },
+});
+
+async function setup(words: ImportCandidate[] = [word('你好', 'nǐ hǎo', 'hello')]) {
+  const ctx = setupRepos();
+  if (words.length > 0) {
+    unwrap(
+      await ctx.repos.imports.commit({ kind: 'new', name: 'HSK 1' }, words, {
+        updateChanged: false,
+      }),
+    );
+  }
+  return ctx;
+}
+
+function renderScreen(
+  repos: Repositories,
+  clock: ReturnType<typeof setupRepos>['deps']['clock'],
+  props: { schedulerFactory?: SchedulerFactory } = {},
+) {
+  const onHome = vi.fn();
+  const view = render(
+    <ReviewScreen review={repos.review} clock={clock} timeZone="UTC" onHome={onHome} {...props} />,
+  );
+  return { onHome, view, user: userEvent.setup() };
+}
+
+const showAnswer = () => screen.findByRole('button', { name: 'Show answer' });
+const ratingButtons = () =>
+  within(screen.getByRole('group', { name: 'How well did you remember?' })).getAllByRole('button');
+
+/** Waits until the rating buttons are usable (scheduler loaded, nothing saving). */
+async function revealed(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await showAnswer());
+  await waitFor(() => {
+    for (const button of ratingButtons()) expect(button).toBeEnabled();
+  });
+}
+
+describe('ReviewScreen — one card', () => {
+  it('shows the hanzi first and reveals pinyin and meaning on "Show answer"', async () => {
+    const { repos, deps } = await setup();
+    const { user } = renderScreen(repos, deps.clock);
+    expect(await screen.findByText('你好')).toHaveAttribute('lang', 'zh-Hans');
+    expect(screen.queryByText('nǐ hǎo')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+
+    await revealed(user);
+    expect(screen.getByText('nǐ hǎo')).toBeInTheDocument();
+    expect(screen.getByText('hello')).toBeInTheDocument();
+    expect(ratingButtons().map((b) => b.textContent)).toEqual(['Again', 'Hard', 'Good', 'Easy']);
+    expect(screen.getByRole('status')).toHaveTextContent('Answer: nǐ hǎo, hello');
+  });
+
+  it('says "No meaning yet" when the word has no meaning', async () => {
+    const { repos, deps } = await setup([word('好', 'hǎo', '')]);
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    expect(screen.getByText('No meaning yet')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Again', Grade.Again],
+    ['Hard', Grade.Hard],
+    ['Good', Grade.Good],
+    ['Easy', Grade.Easy],
+  ] as const)('"%s" saves the rating with the time spent on the card', async (label, grade) => {
+    const { repos, deps } = await setup();
+    const rate = vi.spyOn(repos.review, 'rate');
+    const { user } = renderScreen(repos, deps.clock);
+    const [card] = await repos.cards.listActive();
+    await showAnswer();
+    deps.clock.advance(4000);
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: label }));
+
+    await waitFor(() => {
+      expect(rate).toHaveBeenCalledOnce();
+    });
+    expect(rate).toHaveBeenCalledWith(expect.anything(), card?.id, grade, 4000);
+    await waitFor(async () => {
+      expect(await repos.reviewLogs.listByCard(card?.id ?? '')).toHaveLength(1);
+    });
+  });
+});
+
+describe('ReviewScreen — saving', () => {
+  it('disables the rating buttons while a rating is being saved', async () => {
+    const { repos, deps } = await setup();
+    let finish: (() => void) | undefined;
+    const original = repos.review.rate.bind(repos.review);
+    vi.spyOn(repos.review, 'rate').mockImplementation(
+      (...args) =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve(original(...args));
+          };
+        }),
+    );
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    for (const button of ratingButtons()) expect(button).toBeDisabled();
+    finish?.();
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Good' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('a double tap saves one rating (one ReviewLog), not two', async () => {
+    const { repos, deps, db } = await setup([
+      word('你好', 'nǐ hǎo', 'hello'),
+      word('谢谢', 'xièxie', 'thanks'),
+    ]);
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    const good = screen.getByRole('button', { name: 'Good' });
+    // Two taps in the same frame, before React re-renders with the buttons disabled.
+    fireEvent.click(good);
+    fireEvent.click(good);
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
+  it('shows an error and keeps the card when the rating cannot be saved', async () => {
+    const { repos, deps, db } = await setup();
+    vi.spyOn(repos.review, 'rate').mockResolvedValue(
+      err({ kind: 'write-failed', message: 'QuotaExceededError' }),
+    );
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+    expect(screen.getByText('你好')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Again' })).toBeEnabled();
+    });
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('tells the user when the scheduler cannot be loaded', async () => {
+    const { repos, deps } = await setup();
+    const failing: SchedulerFactory = () =>
+      Promise.resolve(err({ kind: 'unavailable', message: 'chunk failed' }));
+    const { user } = renderScreen(repos, deps.clock, { schedulerFactory: failing });
+    expect(await screen.findByRole('alert')).toHaveTextContent('scheduler could not be loaded');
+    await user.click(await showAnswer());
+    for (const button of ratingButtons()) expect(button).toBeDisabled();
+  });
+});
+
+describe('ReviewScreen — end of the queue', () => {
+  it('shows the session summary, and "Done" ends the session', async () => {
+    const { repos, deps } = await setup();
+    const finish = vi.spyOn(repos.review, 'finishSession');
+    const { user, onHome } = renderScreen(repos, deps.clock);
+    await showAnswer();
+    deps.clock.advance(3000);
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Easy' })); // → Review, days away
+
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    const summary = within(screen.getByLabelText('Session summary'));
+    expect(summary.getByText('Ratings').nextElementSibling).toHaveTextContent('1');
+    expect(summary.getByText('Easy').nextElementSibling).toHaveTextContent('1');
+    expect(summary.getByText('Time').nextElementSibling).toHaveTextContent('3 s');
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(finish).toHaveBeenCalledOnce();
+    expect(onHome).toHaveBeenCalledOnce();
+  });
+
+  it('says clearly when there is nothing to review', async () => {
+    const { repos, deps } = await setup([]);
+    const { user, onHome } = renderScreen(repos, deps.clock);
+    expect(
+      await screen.findByRole('heading', { name: 'Nothing to review right now' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+    expect(onHome).toHaveBeenCalledOnce();
+  });
+
+  it('says when only learning cards are left and when the next one is due', async () => {
+    const { repos, deps, db } = await setup();
+    const [card] = await repos.cards.listActive();
+    await db.cards.update(card?.id ?? '', {
+      state: CardState.Learning,
+      dueAt: deps.clock.now() + 30 * MINUTE,
+    } satisfies Partial<Card>);
+    const { user } = renderScreen(repos, deps.clock);
+    expect(
+      await screen.findByRole('heading', { name: 'Only learning cards are left' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/due in 30 min/u)).toBeInTheDocument();
+
+    deps.clock.advance(30 * MINUTE);
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+  });
+});
+
+describe('ReviewScreen — resuming', () => {
+  it('reopening the app mid-session resumes the same session with the next card', async () => {
+    const ctx = await setup([word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')]);
+    const first = renderScreen(ctx.repos, ctx.deps.clock);
+    await revealed(first.user);
+    await first.user.click(screen.getByRole('button', { name: 'Easy' }));
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    first.view.unmount(); // the app is closed
+
+    // A new app instance over the same IndexedDB.
+    const { db } = createTestDb({ indexedDB: ctx.indexedDB });
+    const reopened = createRepositories(db, ctx.deps);
+    const second = renderScreen(reopened, ctx.deps.clock);
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    await revealed(second.user);
+    await second.user.click(screen.getByRole('button', { name: 'Easy' }));
+
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    expect(screen.getByText('Ratings').nextElementSibling).toHaveTextContent('2');
+  });
+});
