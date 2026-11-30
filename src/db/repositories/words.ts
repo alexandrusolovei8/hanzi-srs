@@ -1,4 +1,5 @@
 import { isDeleted, restore, softDelete, type EntityDeps } from '../../domain/entity.ts';
+import { cardGroupWinners } from '../../domain/merge.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
 import {
   createWord,
@@ -37,7 +38,8 @@ export function createWordRepository(db: HanziDb, deps: EntityDeps) {
     /**
      * Adds a word, enforcing uniqueness of deck + hanzi among non-deleted words.
      * If a soft-deleted match exists, it is restored (same id, deletedAt cleared, updatedAt bumped)
-     * with the new field values, and its cards are restored too, keeping review history.
+     * with the new field values, and its cards are restored too (one per kind: a duplicate a
+     * merge deactivated stays inactive), keeping review history.
      */
     async add(input: WordInput): Promise<Result<AddWordResult, RepoError>> {
       const candidate = createWord(deps, input);
@@ -63,7 +65,13 @@ export function createWordRepository(db: HanziDb, deps: EntityDeps) {
           };
           const cards = await db.cards.where('wordId').equals(deleted.id).toArray();
           await db.words.put(restored);
-          await db.cards.bulkPut(cards.filter(isDeleted).map((c) => restore(c, deps.clock)));
+          // One card per kind: a duplicate deactivated by a merge stays inactive (SPEC §5).
+          const winners = cardGroupWinners(cards);
+          await db.cards.bulkPut(
+            cards
+              .filter((c) => isDeleted(c) && winners.has(c.id))
+              .map((c) => restore(c, deps.clock)),
+          );
           return ok({ word: restored, restored: true });
         }
 

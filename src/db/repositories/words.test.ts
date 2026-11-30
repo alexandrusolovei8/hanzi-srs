@@ -94,6 +94,22 @@ describe('WordRepository restore of a soft-deleted word', () => {
     expect(cards.map((c) => c.id)).toEqual([card.id]);
     expect(await db.words.count()).toBe(1);
   });
+
+  it('restores one card per kind: a duplicate deactivated by a merge stays inactive', async () => {
+    const { db, repos, deps, input } = await withDeck();
+    const { word } = unwrap(await repos.words.add(input));
+    const recognition = makeCard(deps, word.id, 'recognition');
+    // Both devices generated the production card; the merge kept the reviewed one.
+    const kept = makeCard(deps, word.id, 'production', { reps: 1, lastReviewAt: 5 });
+    const duplicate = makeCard(deps, word.id, 'production', { deletedAt: 1 });
+    await db.cards.bulkAdd([recognition, kept, duplicate]);
+
+    unwrap(await repos.words.softDelete(word.id));
+    unwrap(await repos.words.add(input));
+
+    const active = await repos.cards.listByWord(word.id);
+    expect(active.map((c) => c.id).sort()).toEqual([kept.id, recognition.id].sort());
+  });
 });
 
 describe('WordRepository.update / softDelete / listByDeck', () => {

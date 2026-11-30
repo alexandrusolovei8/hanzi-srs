@@ -120,6 +120,36 @@ function joinCards(a: Card, b: Card): Card {
 
 const wordGroupKey = (w: Word) => `${w.deckId}\u0000${w.hanzi}`;
 
+function byId<T extends EntityBase>(a: T, b: T): number {
+  return cmpStr(a.id, b.id);
+}
+
+function groupBy<T>(rows: Iterable<T>, key: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = groups.get(k);
+    if (list) list.push(row);
+    else groups.set(k, [row]);
+  }
+  return groups;
+}
+
+const compareCardsInGroup: Compare<Card> = chain(compareCardsFsrs, byId);
+
+/**
+ * Ids of the cards that may be active: the winner of each word + kind group (latest review, then
+ * reps, lapses, scheduling fields, id). The merge and the restore of a word use the same choice,
+ * so restoring a word never brings back a duplicate a merge deactivated.
+ */
+export function cardGroupWinners(cards: readonly Card[]): Set<string> {
+  const winners = new Set<string>();
+  for (const group of groupBy(cards, cardGroupKey).values()) {
+    winners.add(group.reduce(maxBy(compareCardsInGroup)).id);
+  }
+  return winners;
+}
+
 export interface MergeDiagnostics {
   /** Words active after the join that a deleted deck deletes. */
   readonly cascadeDeletedWords: number;
@@ -135,19 +165,6 @@ export interface MergeResult {
   readonly data: SyncData;
   readonly diagnostics: MergeDiagnostics;
 }
-
-function groupBy<T>(rows: Iterable<T>, key: (row: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const k = key(row);
-    const list = groups.get(k);
-    if (list) list.push(row);
-    else groups.set(k, [row]);
-  }
-  return groups;
-}
-
-const byId = <T extends EntityBase>(a: T, b: T) => cmpStr(a.id, b.id);
 
 /** Merges two data sets. Each input must be referentially valid (validated backup or the db). */
 export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
@@ -196,7 +213,7 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
   let duplicateCardGroups = 0;
   const cards = new Map<string, Card>();
   for (const group of groupBy(joinedCards.values(), cardGroupKey).values()) {
-    const winner = group.reduce(maxBy<Card>(chain(compareCardsFsrs, byId)));
+    const winner = group.reduce(maxBy(compareCardsInGroup));
     if (group.filter((c) => activeOnASide.has(c.id)).length > 1) duplicateCardGroups++;
     for (const card of group) {
       const word = words.get(card.wordId);
