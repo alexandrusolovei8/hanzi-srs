@@ -112,6 +112,16 @@ describe('BackupPanel', () => {
     expect(await screen.findByText('today')).toBeInTheDocument();
   });
 
+  it('still reports a shared backup as saved when its date cannot be stored', async () => {
+    const { user, repos } = await renderPanel(['shared']);
+    vi.spyOn(repos.backup, 'markExported').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await user.click(exportButton());
+    expect(
+      await screen.findByText(/Backup saved\. The reminder date could not be stored/u),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not be created/u)).not.toBeInTheDocument();
+  });
+
   it('opens the restore screen', async () => {
     const { user, onRestore } = await renderPanel([]);
     await user.click(screen.getByRole('button', { name: /Restore from a backup file/u }));

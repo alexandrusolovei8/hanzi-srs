@@ -67,11 +67,20 @@ export function BackupPanel({
       return;
     }
     setPending(undefined);
-    if (outcome !== 'cancelled') {
+    if (outcome === 'cancelled') {
+      setMessage(OUTCOME_MESSAGES.cancelled);
+      return;
+    }
+    // The file already left the app: a failure to store the date must not read as a failed backup.
+    try {
       await backup.markExported(file);
       setLastExportAt({ value: file.exportedAt });
+      setMessage(OUTCOME_MESSAGES[outcome]);
+    } catch {
+      setMessage(
+        `${OUTCOME_MESSAGES[outcome]} The reminder date could not be stored, so "Last backup" may look older than it is.`,
+      );
     }
-    setMessage(OUTCOME_MESSAGES[outcome]);
   }
 
   async function run(action: () => Promise<void>) {
