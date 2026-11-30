@@ -182,6 +182,26 @@ describe('App review flow', () => {
     expect(await screen.findByText('1 card due')).toBeInTheDocument();
   });
 
+  it('reviews only the topic chosen on the home screen', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    unwrap(
+      await ctx.repos.imports.commit({ kind: 'new', name: 'Food' }, [candidate('米')], {
+        updateChanged: false,
+      }),
+    );
+    const { user } = renderApp(ctx);
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Topic' }), 'Food');
+    expect(await screen.findByText('1 card due')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start review' }));
+    expect(await screen.findByText('Topic: Food')).toBeInTheDocument();
+    await rate(user, 'Easy');
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    expect(screen.queryByText('你好')).not.toBeInTheDocument();
+  });
+
   it('records a backup export from the home screen', async () => {
     const ctx = setupRepos();
     const { user } = renderApp(ctx);

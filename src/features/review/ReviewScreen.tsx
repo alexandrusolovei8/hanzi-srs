@@ -248,6 +248,12 @@ export default function ReviewScreen({
         )}
       </ScreenHeader>
 
+      {state?.topic && (
+        <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
+          Topic: {state.topic.name}
+        </p>
+      )}
+
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
