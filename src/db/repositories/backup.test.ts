@@ -24,7 +24,7 @@ async function seeded() {
       updateChanged: false,
     }),
   );
-  const [first] = await repos.cards.listActive();
+  const first = (await repos.cards.listActive()).find((c) => c.kind === 'recognition');
   if (!first) throw new Error('setup');
   const fsrs = unwrap(await createTsFsrsSchedulerFactory()(DEFAULT_SCHEDULER_SETTINGS));
   unwrap(await repos.review.rate(fsrs, first.id, Grade.Good, 1000));
@@ -66,7 +66,7 @@ describe('BackupRepository preview and restore', () => {
       exportedAt,
       decks: 1,
       words: 1,
-      cards: 1,
+      cards: 2, // recognition + production of 你好
       reviewLogs: 1,
     });
     expect(await target.db.words.count()).toBe(0);

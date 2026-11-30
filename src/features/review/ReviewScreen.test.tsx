@@ -5,6 +5,7 @@ import { CardState, Grade, type Card } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import { err } from '../../domain/result.ts';
 import type { SchedulerFactory } from '../../domain/scheduler.ts';
+import { makeReviewLog } from '../../domain/test-utils/fixtures.ts';
 import { createRepositories, type Repositories } from '../../db/repositories/index.ts';
 import { createTestDb } from '../../db/test-utils/testDb.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
@@ -271,11 +272,14 @@ describe('ReviewScreen — end of the queue', () => {
 
   it('says when only learning cards are left and when the next one is due', async () => {
     const { repos, deps, db } = await setup();
-    const [card] = await repos.cards.listActive();
-    await db.cards.update(card?.id ?? '', {
+    const card = (await repos.cards.listActive()).find((c) => c.kind === 'recognition');
+    if (!card) throw new Error('setup');
+    await db.cards.update(card.id, {
       state: CardState.Learning,
       dueAt: deps.clock.now() + 30 * MINUTE,
     } satisfies Partial<Card>);
+    // It left New with a rating today, so its production sibling waits until tomorrow.
+    await db.reviewLogs.add(makeReviewLog(deps, card, { reviewedAt: deps.clock.now() }));
     const { user } = renderScreen(repos, deps.clock);
     expect(
       await screen.findByRole('heading', { name: 'Only learning cards are left' }),

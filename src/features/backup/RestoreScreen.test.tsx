@@ -79,13 +79,13 @@ describe('RestoreScreen', () => {
     const { user } = await renderScreen();
     await user.upload(fileInput(), new File([json], name, { type: 'application/json' }));
     expect(await screen.findByText('Words: 2')).toBeInTheDocument();
-    expect(screen.getByText('Cards: 2')).toBeInTheDocument();
+    expect(screen.getByText('Cards: 4')).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: /all data on this device/u }));
     await user.click(screen.getByRole('button', { name: 'Replace all data' }));
 
     await screen.findByText('✓ Backup restored');
     expect(screen.getByText('Words: 2')).toBeInTheDocument();
-    expect(screen.getByText('Cards: 2')).toBeInTheDocument();
+    expect(screen.getByText('Cards: 4')).toBeInTheDocument();
   });
 
   it('rejects a file that is not a valid backup and keeps the data', async () => {

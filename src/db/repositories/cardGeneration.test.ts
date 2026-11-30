@@ -1,21 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { CardState } from '../../domain/card.ts';
+import { CardState, type Card } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
+import { fakeDeps as deps0 } from '../../domain/test-utils/fakes.ts';
+import { generateMissingCards } from './cardGeneration.ts';
 import { setupRepos, unwrap } from '../test-utils/setup.ts';
 
-async function deckWithWords(...hanzi: string[]) {
+async function deckWithWords(...hanzi: (string | { hanzi: string; tags: string[] })[]) {
   const ctx = setupRepos();
   const deck = unwrap(await ctx.repos.decks.create('HSK 1'));
   const words = [];
   for (const h of hanzi) {
+    const { hanzi: text, tags } = typeof h === 'string' ? { hanzi: h, tags: [] } : h;
     words.push(
       unwrap(
         await ctx.repos.words.add({
           deckId: deck.id,
-          hanzi: h,
+          hanzi: text,
           pinyin: '',
           meaning: '',
           meaningSource: 'user',
+          tags,
         }),
       ).word,
     );
@@ -23,24 +27,72 @@ async function deckWithWords(...hanzi: string[]) {
   return { ...ctx, deck, words };
 }
 
-describe('generateMissingCards (decision D6)', () => {
-  it('creates one New recognition card, due now, for each word without one', async () => {
+const kinds = (cards: readonly Card[], wordId: string) =>
+  cards
+    .filter((c) => c.wordId === wordId)
+    .map((c) => c.kind)
+    .sort();
+
+describe('generateMissingCards (decision D6, M5 production cards)', () => {
+  it('creates a New recognition and a New production card, due now, for each drawable word', async () => {
     const { repos, words, deps } = await deckWithWords('你好', '谢谢');
-    expect(await repos.cards.generateMissing()).toBe(2);
+    expect(await repos.cards.generateMissing()).toBe(4);
 
     const cards = await repos.cards.listActive();
-    expect(cards.map((c) => c.wordId).sort()).toEqual(words.map((w) => w.id).sort());
+    for (const w of words) expect(kinds(cards, w.id)).toEqual(['production', 'recognition']);
     for (const c of cards) {
-      expect(c).toMatchObject({ kind: 'recognition', state: CardState.New, reps: 0, lapses: 0 });
+      expect(c).toMatchObject({ state: CardState.New, reps: 0, lapses: 0 });
       expect(c.dueAt).toBe(deps.clock.now());
     }
+  });
+
+  it('gives words that are not drawable a recognition card only', async () => {
+    const { repos, words } = await deckWithWords(
+      '中华人民共和国', // 7 characters
+      'T恤', // not all Han
+      { hanzi: '我是学生', tags: ['Sentence'] }, // excluded tag, any case
+      { hanzi: '氵', tags: ['morpheme'] },
+      { hanzi: '电脑', tags: ['HSK1'] },
+    );
+    await repos.cards.generateMissing();
+    const cards = await repos.cards.listActive();
+    expect(words.map((w) => kinds(cards, w.id))).toEqual([
+      ['recognition'],
+      ['recognition'],
+      ['recognition'],
+      ['recognition'],
+      ['production', 'recognition'],
+    ]);
+  });
+
+  it('adds the production card to words from before M5 that only have a recognition card', async () => {
+    const { repos, words, db } = await deckWithWords('你好');
+    const [word] = words;
+    if (!word) throw new Error('setup');
+    await generateMissingCards(db, deps0(), ['recognition']); // as before M5
+    const [recognition] = await repos.cards.listActive();
+
+    expect(await repos.cards.generateMissing()).toBe(1);
+    expect(kinds(await repos.cards.listActive(), word.id)).toEqual(['production', 'recognition']);
+    expect(await db.cards.get(recognition?.id ?? '')).toEqual(recognition); // untouched
+  });
+
+  it('keeps the production card of a word that stops being drawable (the queue skips it)', async () => {
+    const { repos, words } = await deckWithWords('你好');
+    const [word] = words;
+    if (!word) throw new Error('setup');
+    await repos.cards.generateMissing();
+    unwrap(await repos.words.update(word.id, { tags: ['sentence'] }));
+
+    expect(await repos.cards.generateMissing()).toBe(0);
+    expect(kinds(await repos.cards.listActive(), word.id)).toEqual(['production', 'recognition']);
   });
 
   it('is idempotent: running it twice creates no duplicates', async () => {
     const { repos } = await deckWithWords('你好', '谢谢');
     await repos.cards.generateMissing();
     expect(await repos.cards.generateMissing()).toBe(0);
-    expect(await repos.cards.listActive()).toHaveLength(2);
+    expect(await repos.cards.listActive()).toHaveLength(4);
   });
 
   it('skips deleted words, and restoring a word brings back its old card instead of a new one', async () => {
@@ -48,11 +100,13 @@ describe('generateMissingCards (decision D6)', () => {
     const [nihao, xiexie] = words;
     if (!nihao || !xiexie) throw new Error('setup');
     await repos.cards.generateMissing();
-    const [oldCard] = await repos.cards.listByWord(nihao.id);
+    const oldCards = await repos.cards.listByWord(nihao.id);
 
     unwrap(await repos.words.softDelete(nihao.id));
     expect(await repos.cards.generateMissing()).toBe(0);
-    expect((await repos.cards.listActive()).map((c) => c.wordId)).toEqual([xiexie.id]);
+    expect(new Set((await repos.cards.listActive()).map((c) => c.wordId))).toEqual(
+      new Set([xiexie.id]),
+    );
 
     const restored = unwrap(
       await repos.words.add({
@@ -65,10 +119,10 @@ describe('generateMissingCards (decision D6)', () => {
     );
     expect(restored.restored).toBe(true);
     expect(await repos.cards.generateMissing()).toBe(0);
-    expect(await repos.cards.listByWord(nihao.id)).toEqual([
-      expect.objectContaining({ id: oldCard?.id }),
-    ]);
-    expect(await db.cards.count()).toBe(2);
+    expect((await repos.cards.listByWord(nihao.id)).map((c) => c.id).sort()).toEqual(
+      oldCards.map((c) => c.id).sort(),
+    );
+    expect(await db.cards.count()).toBe(4);
   });
 
   it('never generates cards for a word deleted before it ever had one', async () => {
@@ -96,7 +150,7 @@ describe('import commit generates cards in the same transaction', () => {
         { updateChanged: false },
       ),
     );
-    expect(await repos.cards.listActive()).toHaveLength(2);
+    expect(await repos.cards.listActive()).toHaveLength(4); // recognition + production each
 
     unwrap(
       await repos.imports.commit(
@@ -107,7 +161,7 @@ describe('import commit generates cards in the same transaction', () => {
         },
       ),
     );
-    expect(await repos.cards.listActive()).toHaveLength(2);
+    expect(await repos.cards.listActive()).toHaveLength(4);
   });
 
   it('a failed import writes no cards (rolled back with the words)', async () => {

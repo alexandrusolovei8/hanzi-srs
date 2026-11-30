@@ -17,6 +17,7 @@ import {
   type ReviewQueue,
 } from '../../domain/queue.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
+import { queueCandidates } from '../../domain/production.ts';
 import { rateCard, type Scheduler } from '../../domain/scheduler.ts';
 import { summarizeSession, type SessionSummary } from '../../domain/session.ts';
 import type { HanziDb } from '../database.ts';
@@ -107,7 +108,13 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
     // (e.g. a hand-edited backup): a card is never shown without its word.
     const wordById = new Map(words.map((w) => [w.id, w]));
-    const cards = allCards.filter((c) => wordById.has(c.wordId));
+    // Production eligibility, "write it after you have seen it", and one card per word per day.
+    const cards = queueCandidates({
+      cards: allCards.filter((c) => wordById.has(c.wordId)),
+      wordById,
+      logs: todayLogs,
+      day,
+    });
     const queue = buildQueue({
       cards,
       now,

@@ -76,8 +76,9 @@ describe('App startup', () => {
     expect(await ctx.db.cards.count()).toBe(0);
 
     renderApp(ctx);
+    // Production cards wait until the recognition card has left New, so only 2 are due.
     expect(await screen.findByText('2 cards due')).toBeInTheDocument();
-    expect(await ctx.db.cards.count()).toBe(2);
+    expect(await ctx.db.cards.count()).toBe(4);
   });
 });
 

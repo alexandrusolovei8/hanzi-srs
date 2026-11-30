@@ -171,8 +171,9 @@ describe('import side effects on device-local state', () => {
 
     const summary = unwrap(await importBackup(db, throughJson(backup), fakeDeps()));
 
-    expect(summary.generatedCards).toBe(1);
-    expect(await repos.cards.listActive()).toEqual([
+    expect(summary.generatedCards).toBe(2);
+    expect((await repos.cards.listActive()).sort((a, b) => a.kind.localeCompare(b.kind))).toEqual([
+      expect.objectContaining({ kind: 'production', state: CardState.New }),
       expect.objectContaining({ kind: 'recognition', state: CardState.New }),
     ]);
     expect(await repos.meta.get('session')).toBeUndefined();
@@ -181,5 +182,51 @@ describe('import side effects on device-local state', () => {
       cutoffHour: 5,
     });
     expect(await repos.meta.get('lastExportAt')).toBe(123);
+  });
+
+  it('a backup from before M5 (recognition cards only) gets its production cards on restore', async () => {
+    const source = createTestDb().db;
+    const sourceDeps = fakeDeps();
+    const sourceRepos = createRepositories(source, sourceDeps);
+    const deck = unwrap(await sourceRepos.decks.create('HSK'));
+    const words = [];
+    for (const [hanzi, tags] of [
+      ['你好', []],
+      ['我是学生', ['sentence']],
+    ] as const) {
+      words.push(
+        unwrap(
+          await sourceRepos.words.add({
+            deckId: deck.id,
+            hanzi,
+            pinyin: '',
+            meaning: 'x',
+            meaningSource: 'user',
+            tags,
+          }),
+        ).word,
+      );
+    }
+    // Reviewed recognition cards, as M4 left them; no production card yet.
+    const recognition = words.map((w) =>
+      makeCard(sourceDeps, w.id, 'recognition', { state: CardState.Review, reps: 3 }),
+    );
+    await source.cards.bulkAdd(recognition);
+    const backup = await exportBackup(source, sourceDeps.clock);
+
+    const { db } = createTestDb();
+    const repos = createRepositories(db, fakeDeps());
+    const summary = unwrap(await importBackup(db, throughJson(backup), fakeDeps()));
+
+    expect(summary.generatedCards).toBe(1); // 你好 only: the sentence is not drawable
+    const cards = await repos.cards.listActive();
+    expect(cards.filter((c) => c.kind === 'production')).toEqual([
+      expect.objectContaining({ wordId: words[0]?.id, state: CardState.New }),
+    ]);
+    // The restored recognition cards keep their review state.
+    const restored = cards.filter((c) => c.kind === 'recognition');
+    expect(restored.map((c) => [c.id, c.reps]).sort()).toEqual(
+      recognition.map((c) => [c.id, 3]).sort(),
+    );
   });
 });

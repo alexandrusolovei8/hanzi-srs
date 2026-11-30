@@ -1,0 +1,93 @@
+// Production (writing) cards: pinyin + meaning → write the hanzi by hand, then self-assess.
+// Which words get one, and which cards may enter today's queue. Pure.
+import { CardState, type Card, type ReviewLog } from './card.ts';
+import type { StudyDay } from './day.ts';
+import type { Word } from './word.ts';
+
+/** Longest word (in characters) worth writing by hand on a phone. */
+export const MAX_DRAWABLE_LENGTH = 4;
+
+/** Words with these tags are never written by hand (compared case-insensitively). */
+export const NOT_DRAWABLE_TAGS: readonly string[] = ['sentence', 'morpheme'];
+
+const HAN = /^\p{Script=Han}$/u;
+
+/**
+ * True if the word gets a production card: 1–4 characters, all Han, and none of the excluded tags.
+ * Characters are code points, so astral (Extension B+) hanzi count as one. Code points (not
+ * grapheme clusters) are right here: every Han character is one code point, and anything else —
+ * a combining mark, an emoji part — fails the Han test, so the word is simply not drawable.
+ */
+export function isDrawable(word: Pick<Word, 'hanzi' | 'tags'>): boolean {
+  const chars = Array.from(word.hanzi);
+  if (chars.length === 0 || chars.length > MAX_DRAWABLE_LENGTH) return false;
+  if (!chars.every((c) => HAN.test(c))) return false;
+  return !word.tags.some((t) => NOT_DRAWABLE_TAGS.includes(t.toLowerCase()));
+}
+
+/**
+ * True if the word's production card may be shown: still drawable (tags or hanzi may have changed
+ * since the card was generated) and it has a meaning — with pinyin alone, homophones make the
+ * prompt ambiguous.
+ */
+export function canProduce(word: Pick<Word, 'hanzi' | 'tags' | 'meaning'>): boolean {
+  return isDrawable(word) && word.meaning.trim() !== '';
+}
+
+/**
+ * The cards that may be studied at all (review queue and free practice): every recognition card,
+ * and a production card only when its word can be produced (canProduce) and the word's
+ * recognition card has left New — you write a word only after you have seen it.
+ * `cards` must include the recognition cards of the same words.
+ */
+export function eligibleCards(cards: readonly Card[], wordById: ReadonlyMap<string, Word>): Card[] {
+  const recognitionSeen = new Set(
+    cards.filter((c) => c.kind === 'recognition' && c.state !== CardState.New).map((c) => c.wordId),
+  );
+  return cards.filter((card) => {
+    if (card.kind !== 'production') return true;
+    const word = wordById.get(card.wordId);
+    return word !== undefined && canProduce(word) && recognitionSeen.has(card.wordId);
+  });
+}
+
+export interface QueueCandidatesInput {
+  /** Active cards whose word is active. */
+  readonly cards: readonly Card[];
+  readonly wordById: ReadonlyMap<string, Word>;
+  /** ReviewLogs of the study day (others are ignored). */
+  readonly logs: readonly ReviewLog[];
+  readonly day: StudyDay;
+}
+
+/**
+ * The cards allowed in today's queue (before buildQueue applies due dates and the new-card limit):
+ * the eligible cards (see eligibleCards), minus siblings. Siblings (cards of the same word) don't
+ * both appear in one study day: once a card of the word was shown today — any review in the study
+ * day, relearning included — the other cards of that word wait until tomorrow. A card that was
+ * itself shown today keeps going (learning steps).
+ */
+export function queueCandidates(input: QueueCandidatesInput): Card[] {
+  const { cards, wordById, logs, day } = input;
+  const cardById = new Map(cards.map((c) => [c.id, c]));
+
+  const shownToday = new Set<string>();
+  for (const log of logs) {
+    if (log.reviewedAt >= day.start && log.reviewedAt < day.end) shownToday.add(log.cardId);
+  }
+  /** wordId → ids of its cards shown today. */
+  const shownByWord = new Map<string, Set<string>>();
+  for (const cardId of shownToday) {
+    const card = cardById.get(cardId);
+    if (!card) continue;
+    const ids = shownByWord.get(card.wordId) ?? new Set<string>();
+    ids.add(cardId);
+    shownByWord.set(card.wordId, ids);
+  }
+
+  return eligibleCards(cards, wordById).filter((card) => {
+    const shown = shownByWord.get(card.wordId);
+    const siblingShown = shown !== undefined && [...shown].some((id) => id !== card.id);
+    return !siblingShown || shownToday.has(card.id);
+  });
+}
