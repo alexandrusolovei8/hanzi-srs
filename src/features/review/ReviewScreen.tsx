@@ -219,12 +219,23 @@ export default function ReviewScreen({
     onHome();
   }
 
+  /** Back from the "Session complete" summary ends the session like "Done"; otherwise it resumes. */
+  function handleBack() {
+    const finished =
+      state !== undefined &&
+      !state.current &&
+      state.queue.waitUntil === undefined &&
+      state.summary.reviews > 0;
+    if (finished) void handleDone();
+    else onHome();
+  }
+
   const titleId = `${id}-title`;
   const counts = state?.queue.counts;
 
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
-      <ScreenHeader title="Review" titleId={titleId} onBack={onHome}>
+      <ScreenHeader title="Review" titleId={titleId} onBack={handleBack}>
         {counts && state.current && (
           <p
             className="flex gap-3 text-sm font-semibold tabular-nums"

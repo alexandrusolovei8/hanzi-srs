@@ -154,6 +154,20 @@ describe('App review flow', () => {
     expect(await ctx.repos.meta.get('session')).toBeUndefined();
   });
 
+  it('leaving a finished session with the back button ends it, like "Done"', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    await rate(user, 'Easy');
+    await screen.findByRole('heading', { name: 'Session complete' });
+
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start review' })).toBeInTheDocument();
+    expect(await ctx.repos.meta.get('session')).toBeUndefined();
+  });
+
   it('home recomputes when the app comes back to the foreground (e.g. the next day)', async () => {
     const ctx = setupRepos();
     await importWords(ctx.repos, '你好');
