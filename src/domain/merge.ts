@@ -178,6 +178,17 @@ export interface MergeDiagnostics {
    * other side's progress on it is replaced (its logs are kept).
    */
   readonly cardsReviewedOnBoth: number;
+  /**
+   * Hanzi of words that were active on some side, have reviews, and lose to a duplicate (same deck
+   * + hanzi) that was changed more recently: the studied copy and its progress become inactive.
+   * Sorted; a word already resolved by an earlier merge (inactive on both sides) is not listed.
+   */
+  readonly studiedWordsDeactivated: readonly string[];
+  /**
+   * Hanzi of words that were active on some side and lose to a more recently changed duplicate
+   * that is deleted: the word disappears from both devices. Sorted; disjoint from the list above.
+   */
+  readonly wordsHiddenByDeletedCopy: readonly string[];
 }
 
 export interface MergeResult {
@@ -223,6 +234,18 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
   }
 
   // Phase 2b: duplicate words. Winner: greatest (updatedAt, id), whatever its deletion state.
+  const activeWordOnASide = new Set(
+    [...local.words, ...incoming.words].filter((w) => !isDeleted(w)).map((w) => w.id),
+  );
+  const cardWord = new Map([...joinedCards.values()].map((c) => [c.id, c.wordId]));
+  const reviewedWords = new Set(
+    [...logs.values()].flatMap((l) => {
+      const wordId = cardWord.get(l.cardId);
+      return wordId === undefined ? [] : [wordId];
+    }),
+  );
+  const studiedWordsDeactivated: string[] = [];
+  const wordsHiddenByDeletedCopy: string[] = [];
   let duplicateWordGroups = 0;
   for (const group of groupBy(words.values(), wordGroupKey).values()) {
     if (group.length < 2) continue;
@@ -231,7 +254,14 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
     );
     if (group.filter((w) => !isDeleted(w)).length > 1) duplicateWordGroups++;
     for (const word of group) {
-      if (word !== winner) words.set(word.id, derivedDeleted(word));
+      if (word === winner) continue;
+      // A deleted deck deletes the whole group anyway (reported as cascadeDeletedWords).
+      const deck = decks.get(word.deckId);
+      if (activeWordOnASide.has(word.id) && !(deck !== undefined && isDeleted(deck))) {
+        if (isDeleted(winner)) wordsHiddenByDeletedCopy.push(word.hanzi);
+        else if (reviewedWords.has(word.id)) studiedWordsDeactivated.push(word.hanzi);
+      }
+      words.set(word.id, derivedDeleted(word));
     }
   }
 
@@ -266,6 +296,8 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
       duplicateCardGroups,
       conflictingLogs,
       cardsReviewedOnBoth: countReviewedOnBoth(local, incoming),
+      studiedWordsDeactivated: studiedWordsDeactivated.sort(),
+      wordsHiddenByDeletedCopy: wordsHiddenByDeletedCopy.sort(),
     },
   };
 }

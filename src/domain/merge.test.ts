@@ -299,6 +299,59 @@ describe('mergeData', () => {
     });
   });
 
+  describe('duplicate words the user may miss (preview warnings)', () => {
+    it('(a) lists a studied word that a newer, never-reviewed copy deactivates', () => {
+      const studied = card('ca', 'wa');
+      const a = data({
+        decks: [deck('d1')],
+        words: [word('wa', { updatedAt: T0 + 10 })],
+        cards: [reviewed(studied, T0 + 5, 3)],
+        reviewLogs: [makeReviewLog(deps, studied, { id: 'la', reviewedAt: T0 + 5 })],
+      });
+      const b = data({
+        decks: [deck('d1')],
+        words: [word('wb', { updatedAt: T0 + 20 })], // e.g. the same CSV imported again
+        cards: [card('cb', 'wb')],
+      });
+      const result = mergeBoth(a, b);
+      expect(result.diagnostics.studiedWordsDeactivated).toEqual(['你好']);
+      expect(result.diagnostics.wordsHiddenByDeletedCopy).toEqual([]);
+      // Already resolved by an earlier merge: not reported again.
+      expect(mergeData(result.data, result.data).diagnostics.studiedWordsDeactivated).toEqual([]);
+    });
+
+    it('(b) lists an active word hidden because a deleted copy is more recent', () => {
+      const a = data({ decks: [deck('d1')], words: [word('wa', { updatedAt: T0 + 10 })] });
+      const b = data({
+        decks: [deck('d1')],
+        words: [word('wb', { updatedAt: T0 + 20, deletedAt: T0 + 20 })],
+      });
+      const result = mergeBoth(a, b);
+      expect(result.diagnostics.wordsHiddenByDeletedCopy).toEqual(['你好']);
+      expect(result.diagnostics.studiedWordsDeactivated).toEqual([]);
+      expect(find(result.data.words, 'wa')?.deletedAt).toBeDefined();
+    });
+
+    it('leaves duplicates in a deleted deck to the deck cascade warning', () => {
+      const a = data({ decks: [deck('d1')], words: [word('wa', { updatedAt: T0 + 10 })] });
+      const b = data({
+        decks: [deck('d1', { updatedAt: T0 + 30, deletedAt: T0 + 30 })],
+        words: [word('wb', { updatedAt: T0 + 30, deletedAt: T0 + 30 })],
+      });
+      const { diagnostics } = mergeBoth(a, b);
+      expect(diagnostics.wordsHiddenByDeletedCopy).toEqual([]);
+      expect(diagnostics.cascadeDeletedWords).toBe(1);
+    });
+
+    it('reports nothing for an unstudied duplicate replaced by an active copy', () => {
+      const a = data({ decks: [deck('d1')], words: [word('wa', { updatedAt: T0 + 10 })] });
+      const b = data({ decks: [deck('d1')], words: [word('wb', { updatedAt: T0 + 20 })] });
+      const { diagnostics } = mergeBoth(a, b);
+      expect(diagnostics.studiedWordsDeactivated).toEqual([]);
+      expect(diagnostics.wordsHiddenByDeletedCopy).toEqual([]);
+    });
+  });
+
   describe('deck deleted on one device', () => {
     it('stays deleted even if renamed later elsewhere, and deletes words added there', () => {
       const a = data({ decks: [deck('d1', { updatedAt: T0 + 10, deletedAt: T0 + 10 })] });

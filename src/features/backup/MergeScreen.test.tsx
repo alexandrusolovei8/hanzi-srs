@@ -173,6 +173,69 @@ describe('MergeScreen', () => {
     expect(group).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it('(a) warns about a studied word a newer copy deactivates, and needs a confirmation', async () => {
+    const { user, other, db, deps } = await setup();
+    const [word] = await db.words.toArray();
+    const [card] = await db.cards.toArray();
+    if (!word || !card) throw new Error('setup');
+    // Studied here…
+    await db.reviewLogs.add(makeReviewLog(deps, card, { id: 'mine' }));
+    // …while the other device has its own, newer copy of the same word (e.g. the CSV imported
+    // again there).
+    const later = deps.clock.now() + 1000;
+    await other.db.words.add({ ...word, id: 'their-copy', createdAt: later, updatedAt: later });
+
+    await user.upload(fileInput(), await fileOf(other.repos));
+
+    expect(await screen.findByRole('region', { name: 'Check before merging' })).toHaveTextContent(
+      '1 studied word will become inactive because a more recently changed copy of it exists: 你好. Its reviews stay in the history but its progress is no longer used.',
+    );
+    await user.click(await confirmBox());
+    const merge = screen.getByRole('button', { name: 'Merge' });
+    expect(merge).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /these words will become inactive/u }));
+    expect(merge).toBeEnabled();
+  });
+
+  it('(b) warns about words hidden by a newer deleted copy, listing at most 10', async () => {
+    const { user, other, db, deps } = await setup();
+    const [deck] = await db.decks.toArray();
+    if (!deck) throw new Error('setup');
+    const hanzi = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '百', '千'];
+    const later = deps.clock.now() + 1000;
+    for (const [i, h] of hanzi.entries()) {
+      const base = {
+        deckId: deck.id,
+        hanzi: h,
+        pinyin: '',
+        meaning: 'm',
+        meaningSource: 'user' as const,
+        tags: [],
+        createdAt: deps.clock.now(),
+      };
+      await db.words.add({ ...base, id: `mine-${String(i)}`, updatedAt: deps.clock.now() });
+      // The other device added and then deleted its own copy, more recently.
+      await other.db.words.add({
+        ...base,
+        id: `theirs-${String(i)}`,
+        updatedAt: later,
+        deletedAt: later,
+      });
+    }
+
+    await user.upload(fileInput(), await fileOf(other.repos));
+
+    const region = await screen.findByRole('region', { name: 'Check before merging' });
+    expect(region).toHaveTextContent(
+      '12 words will be hidden on both devices because a copy of each was deleted more recently: 一, 七, 三, 九, 二, 五, 八, 六, 十, 千 and 2 more.',
+    );
+    await user.click(await confirmBox());
+    expect(screen.getByRole('button', { name: 'Merge' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /these words will become inactive/u }));
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();
+  });
+
   it('says when the device is full and changes nothing', async () => {
     const { user, other, db } = await setup();
     await addWords(other.repos, ['谢谢']);

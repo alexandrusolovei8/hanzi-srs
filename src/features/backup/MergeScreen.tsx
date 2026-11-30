@@ -44,6 +44,21 @@ function describeChanges(
 }
 
 /** Things worth a second look before merging (SPEC §5 "Merge"). */
+/** How many hanzi a warning lists before "and N more". */
+const MAX_LISTED_HANZI = 10;
+
+function listHanzi(hanzi: readonly string[]): string {
+  const shown = hanzi.slice(0, MAX_LISTED_HANZI).join(', ');
+  const more = hanzi.length - MAX_LISTED_HANZI;
+  return more > 0 ? `${shown} and ${String(more)} more` : shown;
+}
+
+/** Words the user may lose sight of: merging them needs an extra confirmation. */
+function hidesWords(preview: MergePreview): boolean {
+  const d = preview.diagnostics;
+  return d.studiedWordsDeactivated.length + d.wordsHiddenByDeletedCopy.length > 0;
+}
+
 function warningsOf(preview: MergePreview): string[] {
   const { diagnostics: d, changes, futureRows } = preview;
   const list: string[] = [];
@@ -59,6 +74,18 @@ function warningsOf(preview: MergePreview): string[] {
     ].filter((s) => s !== '');
     list.push(
       `${plural(futureRows.incoming + futureRows.local, 'item')} (${where.join(', ')}) ${futureRows.incoming + futureRows.local === 1 ? 'is' : 'are'} dated more than a day in the future. Check the date and time of both devices: future changes win every later merge.`,
+    );
+  }
+  const studied = d.studiedWordsDeactivated;
+  if (studied.length > 0) {
+    list.push(
+      `${plural(studied.length, 'studied word')} will become inactive because a more recently changed copy of ${studied.length === 1 ? 'it' : 'each'} exists: ${listHanzi(studied)}. ${studied.length === 1 ? 'Its' : 'Their'} reviews stay in the history but ${studied.length === 1 ? 'its' : 'their'} progress is no longer used.`,
+    );
+  }
+  const hidden = d.wordsHiddenByDeletedCopy;
+  if (hidden.length > 0) {
+    list.push(
+      `${plural(hidden.length, 'word')} will be hidden on both devices because a copy of ${hidden.length === 1 ? 'it' : 'each'} was deleted more recently: ${listHanzi(hidden)}.`,
     );
   }
   if (d.cascadeDeletedWords > 0) {
@@ -132,6 +159,8 @@ export default function MergeScreen({
   const [checked, setChecked] = useState(false);
   /** Second confirmation, only when the merge could not be undone. */
   const [withoutUndo, setWithoutUndo] = useState(false);
+  /** Extra confirmation, only when duplicates would hide words (see hidesWords). */
+  const [hidingAccepted, setHidingAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<UndoInfo>();
   const [undoAsked, setUndoAsked] = useState(false);
@@ -187,6 +216,7 @@ export default function MergeScreen({
       }
       setChecked(false);
       setWithoutUndo(false);
+      setHidingAccepted(false);
       setState({ step: 'confirm', fileName: file.name, text: text.value, preview: preview.value });
     });
 
@@ -323,6 +353,19 @@ export default function MergeScreen({
             />
             <span>I have checked the changes. Merge this backup into the data on this device.</span>
           </label>
+          {hidesWords(state.preview) && (
+            <label className="flex min-h-11 items-center gap-3">
+              <input
+                type="checkbox"
+                checked={hidingAccepted}
+                onChange={(e) => {
+                  setHidingAccepted(e.currentTarget.checked);
+                }}
+                className="size-6 shrink-0"
+              />
+              <span>Merge anyway: I understand these words will become inactive.</span>
+            </label>
+          )}
           {!state.preview.undoAvailable && (
             <label className="flex min-h-11 items-center gap-3">
               <input
@@ -338,7 +381,12 @@ export default function MergeScreen({
           )}
           <button
             type="button"
-            disabled={!checked || (!state.preview.undoAvailable && !withoutUndo) || busy}
+            disabled={
+              !checked ||
+              (!state.preview.undoAvailable && !withoutUndo) ||
+              (hidesWords(state.preview) && !hidingAccepted) ||
+              busy
+            }
             onClick={() =>
               void handleMerge(state.text, { withoutUndo: !state.preview.undoAvailable })
             }
