@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateDaySettings } from '../domain/day.ts';
-import { systemClock, systemTimeZone, uuid } from './system.ts';
+import { systemClock, systemRandom, systemTimeZone, uuid } from './system.ts';
 
 describe('platform implementations', () => {
   it('uuid returns RFC 4122 v4 ids', () => {
@@ -13,6 +13,14 @@ describe('platform implementations', () => {
     const now = systemClock.now();
     expect(now).toBeGreaterThanOrEqual(before);
     expect(now).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('systemRandom returns numbers in [0, 1)', () => {
+    for (let i = 0; i < 100; i++) {
+      const value = systemRandom();
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(1);
+    }
   });
 
   it('systemTimeZone returns a valid IANA zone', () => {

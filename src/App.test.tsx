@@ -98,6 +98,18 @@ describe('App navigation', () => {
     expect(await home()).toBeInTheDocument();
   });
 
+  it('opens free practice and returns home', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Free practice' }));
+    expect(await screen.findByRole('heading', { name: 'Practice' })).toBeInTheDocument();
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+    expect(await screen.findByText('1 card due')).toBeInTheDocument(); // nothing changed
+  });
+
   it('opens review and returns home', async () => {
     const { user } = renderApp(setupRepos());
     await user.click(await screen.findByRole('button', { name: 'Start review' }));

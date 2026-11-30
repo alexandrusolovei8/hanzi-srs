@@ -4,7 +4,7 @@ import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
 
-export type HomeTarget = 'review' | 'import' | 'restore';
+export type HomeTarget = 'review' | 'practice' | 'import' | 'restore';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
@@ -156,6 +156,15 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 text-lg font-semibold text-white"
         >
           {overview?.sessionInProgress ? 'Continue review' : 'Start review'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('practice');
+          }}
+          className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
+        >
+          Free practice
         </button>
         <button
           type="button"

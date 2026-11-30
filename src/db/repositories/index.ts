@@ -6,6 +6,7 @@ import { createCharacterRepository } from './characters.ts';
 import { createDeckRepository } from './decks.ts';
 import { createImportRepository } from './imports.ts';
 import { createMetaRepository } from './meta.ts';
+import { createPracticeRepository } from './practice.ts';
 import { createReviewRepository } from './review.ts';
 import { createReviewLogRepository } from './reviewLogs.ts';
 import { createTopicRepository } from './topic.ts';
@@ -14,6 +15,7 @@ import { createWordRepository } from './words.ts';
 export type { BackupFile, DeviceDataCounts } from './backup.ts';
 export type { RepoError } from './errors.ts';
 export type { CommitOptions, CommitSummary, DeckTarget } from './imports.ts';
+export type { PracticeDeck } from './practice.ts';
 export type { ReviewItem, ReviewOverview, ReviewState } from './review.ts';
 
 export function createRepositories(db: HanziDb, deps: EntityDeps) {
@@ -27,6 +29,7 @@ export function createRepositories(db: HanziDb, deps: EntityDeps) {
     meta: createMetaRepository(db),
     review: createReviewRepository(db, deps),
     topic: createTopicRepository(db),
+    practice: createPracticeRepository(db),
     backup: createBackupRepository(db, deps),
   };
 }

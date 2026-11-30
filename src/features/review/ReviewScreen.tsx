@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Grade } from '../../domain/card.ts';
+import type { Grade } from '../../domain/card.ts';
 import type { Clock } from '../../domain/clock.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
 import {
@@ -9,27 +9,11 @@ import {
 } from '../../domain/scheduler.ts';
 import type { SessionSummary } from '../../domain/session.ts';
 import type { RepoError, Repositories, ReviewState } from '../../db/repositories/index.ts';
+import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 
 // ts-fsrs itself is only downloaded when the factory is first called (lazy chunk).
 const defaultSchedulerFactory = createTsFsrsSchedulerFactory();
-
-const GRADES = [
-  { grade: Grade.Again, label: 'Again', className: 'bg-red-700' },
-  { grade: Grade.Hard, label: 'Hard', className: 'bg-amber-700' },
-  { grade: Grade.Good, label: 'Good', className: 'bg-green-700' },
-  { grade: Grade.Easy, label: 'Easy', className: 'bg-sky-700' },
-] as const;
-
-const GRADE_LABEL: Record<Grade, string> = {
-  [Grade.Again]: 'Again',
-  [Grade.Hard]: 'Hard',
-  [Grade.Good]: 'Good',
-  [Grade.Easy]: 'Easy',
-};
-
-const BIG_BUTTON =
-  'min-h-14 w-full touch-manipulation rounded-xl px-2 text-lg font-semibold text-white disabled:opacity-50';
 
 export interface ReviewScreenProps {
   readonly review: Repositories['review'];

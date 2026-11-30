@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Clock } from './domain/clock.ts';
+import type { Random } from './domain/practice.ts';
 import type { SchedulerFactory } from './domain/scheduler.ts';
 import type { Repositories } from './db/repositories/index.ts';
 import type { ShareFile } from './features/backup/BackupPanel.tsx';
@@ -8,11 +9,12 @@ import { requestPersistentStorage } from './platform/storage.ts';
 import { systemClock, systemTimeZone } from './platform/system.ts';
 import { getRepositories } from './services.ts';
 
-// Lazy chunks: the importer carries pinyin-pro, review carries the scheduler adapter; neither is
-// needed to show the home screen.
+// Lazy chunks: the importer carries pinyin-pro, review carries the scheduler adapter; none of the
+// screens below is needed to show the home screen.
 const ImportScreen = lazy(() => import('./features/import/ImportScreen.tsx'));
 const ReviewScreen = lazy(() => import('./features/review/ReviewScreen.tsx'));
 const RestoreScreen = lazy(() => import('./features/backup/RestoreScreen.tsx'));
+const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
 
 type Screen = 'home' | HomeTarget;
 
@@ -29,6 +31,7 @@ interface AppProps {
   readonly share?: ShareFile;
   readonly schedulerFactory?: SchedulerFactory;
   readonly persistStorage?: () => Promise<boolean>;
+  readonly random?: Random;
 }
 
 /**
@@ -52,6 +55,7 @@ export function App({
   share,
   schedulerFactory,
   persistStorage = requestPersistentStorage,
+  random,
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
@@ -98,6 +102,9 @@ export function App({
       <Suspense fallback={<p role="status">Loading…</p>}>
         {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
         {screen === 'restore' && <RestoreScreen backup={repos.backup} onClose={goHome} />}
+        {screen === 'practice' && (
+          <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
+        )}
         {screen === 'review' && (
           <ReviewScreen
             review={repos.review}
