@@ -258,3 +258,89 @@ describe('ReviewRepository.peek — read-only overview for the home screen', () 
     expect((await app.repos.review.peek(TZ)).sessionInProgress).toBe(false);
   });
 });
+
+describe('ReviewRepository — topic (one deck or all decks)', () => {
+  /** Two decks: HSK 1 with 一 二 三, Food with 米 面. */
+  async function appWithTwoDecks() {
+    const app = openApp();
+    const hsk = unwrap(
+      await app.repos.imports.commit(
+        { kind: 'new', name: 'HSK 1' },
+        ['一', '二', '三'].map(candidate),
+        {
+          updateChanged: false,
+        },
+      ),
+    );
+    const food = unwrap(
+      await app.repos.imports.commit({ kind: 'new', name: 'Food' }, ['米', '面'].map(candidate), {
+        updateChanged: false,
+      }),
+    );
+    return { ...app, hskId: hsk.deckId, foodId: food.deckId };
+  }
+
+  const hanziOf = async (app: Awaited<ReturnType<typeof appWithTwoDecks>>, ids: string[]) => {
+    const words = await app.db.words.bulkGet(
+      (await app.db.cards.bulkGet(ids)).map((c) => c?.wordId ?? ''),
+    );
+    return words.map((w) => w?.hanzi);
+  };
+
+  it('queues every deck by default and only the selected deck once a topic is chosen', async () => {
+    const app = await appWithTwoDecks();
+    const all = await app.repos.review.load(TZ);
+    expect(all.topic).toBeUndefined();
+    expect(all.queue.counts.new).toBe(5);
+
+    unwrap(await app.repos.topic.set(app.foodId));
+    const food = await app.repos.review.load(TZ);
+    expect(food.topic?.name).toBe('Food');
+    expect(
+      (
+        await hanziOf(
+          app,
+          food.queue.cards.map((c) => c.id),
+        )
+      ).sort(),
+    ).toEqual(['米', '面'].sort());
+    expect(food.current?.word.deckId).toBe(app.foodId);
+
+    const overview = await app.repos.review.peek(TZ);
+    expect(overview.topic?.id).toBe(app.foodId);
+    expect(overview.queue.counts).toEqual({ learning: 0, review: 0, new: 2 });
+  });
+
+  it('keeps the new card limit global: switching topics does not unlock more new cards', async () => {
+    const app = await appWithTwoDecks();
+    const fsrs = await scheduler();
+    const settings = { ...DEFAULT_QUEUE_SETTINGS, newPerDay: 3 };
+
+    unwrap(await app.repos.topic.set(app.hskId));
+    const hsk = await app.repos.review.load(TZ, settings);
+    expect(hsk.queue.counts.new).toBe(3);
+    for (const card of hsk.queue.cards.slice(0, 2)) {
+      unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Easy, 1000));
+    }
+
+    unwrap(await app.repos.topic.set(app.foodId));
+    expect((await app.repos.review.load(TZ, settings)).queue.counts.new).toBe(1); // 3 − 2 used
+    expect((await app.repos.review.peek(TZ, settings)).queue.counts.new).toBe(1);
+  });
+
+  it('falls back to all decks when the selected deck was deleted (peek reads, load forgets)', async () => {
+    const app = await appWithTwoDecks();
+    unwrap(await app.repos.topic.set(app.foodId));
+    unwrap(await app.repos.decks.softDelete(app.foodId));
+
+    const overview = await app.repos.review.peek(TZ);
+    expect(overview.topic).toBeUndefined();
+    expect(overview.queue.counts.new).toBe(3); // HSK 1 only: Food's words are deleted
+    expect(await app.repos.meta.get('topic')).toEqual({ deckId: app.foodId }); // read-only
+
+    const state = await app.repos.review.load(TZ);
+    expect(state.topic).toBeUndefined();
+    expect(state.queue.counts.new).toBe(3);
+    expect(await app.repos.meta.get('topic')).toBeUndefined();
+  });
+});

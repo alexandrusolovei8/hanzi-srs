@@ -34,8 +34,15 @@ describe('MetaRepository', () => {
     await db.meta.bulkPut([
       { key: 'session', value: null },
       { key: 'daySettings', value: { timeZone: 'UTC', cutoffHour: '4' } },
+      { key: 'topic', value: { deckId: '' } },
     ]);
     expect(await repos.meta.get('session')).toBeUndefined();
     expect(await repos.meta.get('daySettings')).toBeUndefined();
+    expect(await repos.meta.get('topic')).toBeUndefined();
+
+    await db.meta.put({ key: 'topic', value: 'deck-1' });
+    expect(await repos.meta.get('topic')).toBeUndefined();
+    await db.meta.put({ key: 'topic', value: { deckId: 'deck-1' } });
+    expect(await repos.meta.get('topic')).toEqual({ deckId: 'deck-1' });
   });
 });

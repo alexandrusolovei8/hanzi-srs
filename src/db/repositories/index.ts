@@ -8,6 +8,7 @@ import { createImportRepository } from './imports.ts';
 import { createMetaRepository } from './meta.ts';
 import { createReviewRepository } from './review.ts';
 import { createReviewLogRepository } from './reviewLogs.ts';
+import { createTopicRepository } from './topic.ts';
 import { createWordRepository } from './words.ts';
 
 export type { BackupFile, DeviceDataCounts } from './backup.ts';
@@ -25,6 +26,7 @@ export function createRepositories(db: HanziDb, deps: EntityDeps) {
     imports: createImportRepository(db, deps),
     meta: createMetaRepository(db),
     review: createReviewRepository(db, deps),
+    topic: createTopicRepository(db),
     backup: createBackupRepository(db, deps),
   };
 }

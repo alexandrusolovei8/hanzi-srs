@@ -9,11 +9,17 @@ export interface ReviewSession {
   readonly startedAt: number;
 }
 
+/** The topic (deck) the user studies; absent means "All decks". */
+export interface TopicSelection {
+  readonly deckId: string;
+}
+
 export interface MetaValues {
   readonly daySettings: DaySettings;
   readonly session: ReviewSession;
   /** When the user last exported a backup (epoch ms). */
   readonly lastExportAt: number;
+  readonly topic: TopicSelection;
 }
 
 export type MetaKey = keyof MetaValues;
@@ -34,4 +40,6 @@ export const META_GUARDS: { readonly [K in MetaKey]: (value: unknown) => value i
       validateDaySettings({ timeZone: v.timeZone, cutoffHour: v.cutoffHour }).ok,
     session: (v): v is ReviewSession => isRecord(v) && isTimestamp(v.startedAt),
     lastExportAt: isTimestamp,
+    topic: (v): v is TopicSelection =>
+      isRecord(v) && typeof v.deckId === 'string' && v.deckId !== '',
   };

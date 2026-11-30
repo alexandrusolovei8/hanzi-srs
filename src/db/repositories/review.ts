@@ -1,4 +1,5 @@
 import type { Card, Grade, ReviewLog } from '../../domain/card.ts';
+import type { Deck } from '../../domain/deck.ts';
 import {
   DEFAULT_CUTOFF_HOUR,
   studyDay,
@@ -21,6 +22,7 @@ import { summarizeSession, type SessionSummary } from '../../domain/session.ts';
 import type { HanziDb } from '../database.ts';
 import type { RepoError } from './errors.ts';
 import { createMetaRepository } from './meta.ts';
+import { readTopic } from './topic.ts';
 
 /** The card to show now, with the word it asks about. */
 export interface ReviewItem {
@@ -30,6 +32,8 @@ export interface ReviewItem {
 
 export interface ReviewState {
   readonly day: StudyDay;
+  /** The deck the queue is limited to; undefined for "All decks". */
+  readonly topic: Deck | undefined;
   readonly session: ReviewSession;
   readonly queue: ReviewQueue;
   /** The first card of the queue with its word; undefined when the queue is empty. */
@@ -38,6 +42,8 @@ export interface ReviewState {
 }
 
 export interface ReviewOverview {
+  /** The deck the queue is limited to; undefined for "All decks". */
+  readonly topic: Deck | undefined;
   readonly queue: ReviewQueue;
   readonly sessionInProgress: boolean;
 }
@@ -80,10 +86,21 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     return session;
   }
 
-  /** Queue + current item + today's logs. Must run inside a transaction over words/cards/logs. */
-  async function readQueue(now: number, day: StudyDay, settings: QueueSettings) {
+  /**
+   * Queue + current item + today's logs, limited to the topic's words when there is one. The new
+   * card limit stays global: it counts today's logs of every deck, so switching topics does not
+   * unlock more new cards. Must run inside a transaction over words/cards/logs.
+   */
+  async function readQueue(
+    now: number,
+    day: StudyDay,
+    settings: QueueSettings,
+    topic: Deck | undefined,
+  ) {
     const [words, allCards, todayLogs] = await Promise.all([
-      db.words.filter((w) => !isDeleted(w)).toArray(),
+      db.words
+        .filter((w) => !isDeleted(w) && (topic === undefined || w.deckId === topic.id))
+        .toArray(),
       db.cards.filter((c) => !isDeleted(c)).toArray(),
       db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
     ]);
@@ -115,13 +132,15 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       defaultTimeZone: string,
       settings: QueueSettings = DEFAULT_QUEUE_SETTINGS,
     ): Promise<ReviewState> {
-      return db.transaction('rw', [db.words, db.cards, db.reviewLogs, db.meta], async () => {
+      const tables = [db.decks, db.words, db.cards, db.reviewLogs, db.meta];
+      return db.transaction('rw', tables, async () => {
         const now = deps.clock.now();
         const day = studyDay(now, await daySettings(defaultTimeZone));
         const session = await currentSession(day, now);
-        const { queue, current, todayLogs } = await readQueue(now, day, settings);
+        const topic = await readTopic(db, { clearStale: true });
+        const { queue, current, todayLogs } = await readQueue(now, day, settings, topic);
         const summary = summarizeSession(sinceStart(todayLogs, session));
-        return { day, session, queue, current, summary };
+        return { day, topic, session, queue, current, summary };
       });
     },
 
@@ -133,13 +152,16 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       defaultTimeZone: string,
       settings: QueueSettings = DEFAULT_QUEUE_SETTINGS,
     ): Promise<ReviewOverview> {
-      return db.transaction('r', [db.words, db.cards, db.reviewLogs, db.meta], async () => {
+      const tables = [db.decks, db.words, db.cards, db.reviewLogs, db.meta];
+      return db.transaction('r', tables, async () => {
         const now = deps.clock.now();
         const day = studyDay(now, await daySettings(defaultTimeZone));
         const stored = await meta.get('session');
-        const { queue, todayLogs } = await readQueue(now, day, settings);
+        // Read-only: a stale topic reads as "All decks" here and is cleared by the next load.
+        const topic = await readTopic(db, { clearStale: false });
+        const { queue, todayLogs } = await readQueue(now, day, settings, topic);
         const inProgress = inDay(stored, day) && sinceStart(todayLogs, stored).length > 0;
-        return { queue, sessionInProgress: inProgress };
+        return { topic, queue, sessionInProgress: inProgress };
       });
     },
 
