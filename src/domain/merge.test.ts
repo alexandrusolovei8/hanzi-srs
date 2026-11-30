@@ -3,6 +3,7 @@ import { cardGroupKey, CardState, Grade, type Card } from './card.ts';
 import type { Deck } from './deck.ts';
 import {
   canonicalJson,
+  conflictingLogIds,
   changesSince,
   countFutureRows,
   fingerprint,
@@ -241,17 +242,14 @@ describe('mergeData', () => {
       const a = data({ ...base(), reviewLogs: [log] });
       const result = mergeBoth(a, data({ ...base(), reviewLogs: [{ ...log }] }));
       expect(result.data.reviewLogs).toEqual([log]);
-      expect(result.diagnostics.conflictingLogs).toBe(0);
+      expect(conflictingLogIds(a, data({ ...base(), reviewLogs: [{ ...log }] }))).toEqual([]);
     });
 
-    it('keeps one deterministic copy of a corrupted log and reports the conflict', () => {
-      const other = { ...log, rating: Grade.Again };
-      const result = mergeBoth(
-        data({ ...base(), reviewLogs: [log] }),
-        data({ ...base(), reviewLogs: [other] }),
-      );
-      expect(result.data.reviewLogs).toHaveLength(1);
-      expect(result.diagnostics.conflictingLogs).toBe(1);
+    it('finds a log with the same id and other content, in both directions', () => {
+      const a = data({ ...base(), reviewLogs: [log] });
+      const b = data({ ...base(), reviewLogs: [{ ...log, rating: Grade.Again }] });
+      expect(conflictingLogIds(a, b)).toEqual(['l1']);
+      expect(conflictingLogIds(b, a)).toEqual(['l1']);
     });
   });
 

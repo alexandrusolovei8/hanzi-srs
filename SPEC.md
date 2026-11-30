@@ -142,8 +142,11 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
 1. **Join by id.** For every id the versions from both sides are compared by a total order; the greater one wins.
    The last tie-break is the canonical JSON of the row (sorted keys), so the result never depends on which side is
    "local".
-   - **ReviewLog:** union by id. The same id with different content (only possible with corrupted data) keeps the
-     greater canonical JSON and is reported as a conflict. Logs are never removed.
+   - **ReviewLog:** union by id; logs are never removed or rewritten. The same id with different content (only
+     possible with a damaged or hand-edited file) makes the file invalid: the preview and the merge reject it with
+     a clear message (`log-conflict`) and write nothing (`conflictingLogIds`, checked again inside the merge
+     transaction). The properties hold for valid data; that conflicts are always found, in both directions, is a
+     property test too.
    - **Word:** greater `updatedAt` wins; deleting and restoring are edits (they bump `updatedAt`), so an edit on one
      device and a delete on the other is decided by which happened later. Same `updatedAt`: the content
      (canonical JSON without `deletedAt`) decides, and the deleted version wins only between versions with the
@@ -186,8 +189,7 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
   and kind, not by `cardId`, looking up cards including inactive ones (`cardGroupKey` in `domain/card.ts`): the new
   card count of the day, the sibling rule, the session summary and future statistics (e.g. weak words).
 - Before writing, the backup goes through the same read limits, migrations and validation as Restore.
-- **Preview** (writes nothing): per table what is added, updated, restored, deleted or unchanged; new and
-  conflicting review logs; words deleted by a deck cascade; duplicate words and cards found; cards that become
+- **Preview** (writes nothing): per table what is added, updated, restored, deleted or unchanged; new review logs; words deleted by a deck cascade; duplicate words and cards found; cards that become
   inactive; cards reviewed on both devices since they last synced (each side has logs of the card the other lacks),
   whose older state is replaced by the latest review; words that would disappear because of a duplicate — studied
   words a newer copy deactivates, and active words a newer deleted copy hides (count and up to 10 hanzi; merging

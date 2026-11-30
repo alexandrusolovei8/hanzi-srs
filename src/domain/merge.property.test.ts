@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { cardGroupKey, CardState, type Card, type CardKind, type ReviewLog } from './card.ts';
 import type { Deck } from './deck.ts';
 import { isDeleted } from './entity.ts';
-import { cardGroupWinners, mergeData, type SyncData } from './merge.ts';
+import { cardGroupWinners, conflictingLogIds, mergeData, type SyncData } from './merge.ts';
 import type { Word } from './word.ts';
 
 const env = import.meta.env as Record<string, string | undefined>;
@@ -545,6 +545,9 @@ const stateArb: fc.Arbitrary<SyncData> = fc
 // ---------------------------------------------------------------------------------------------
 
 function checkAlgebra([a, b, c]: readonly [SyncData, SyncData, SyncData]) {
+  // Valid data never has conflicting logs (the same id is the same append-only log).
+  expect(conflictingLogIds(a, b)).toEqual([]);
+  expect(conflictingLogIds(b, c)).toEqual([]);
   // Idempotent: a valid state merged with itself is unchanged; merging the same data again too.
   expect(merge(a, a)).toEqual(a);
   const ab = merge(a, b);
@@ -573,6 +576,38 @@ describe('merge properties', () => {
     'independent random valid states: idempotent, commutative, associative',
     () => {
       fc.assert(fc.property(fc.tuple(stateArb, stateArb, stateArb), checkAlgebra), PARAMS);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'a log with the same id and other content is always found, in both directions',
+    () => {
+      fc.assert(
+        fc.property(
+          stateArb,
+          stateArb,
+          fc.nat(),
+          fc.constantFrom('rating' as const, 'durationMs' as const, 'reviewedAt' as const),
+          (a, other, n, field) => {
+            fc.pre(a.reviewLogs.length > 0);
+            const target = a.reviewLogs[n % a.reviewLogs.length] as ReviewLog;
+            const changed: ReviewLog =
+              field === 'rating'
+                ? { ...target, rating: target.rating === 1 ? 4 : 1 }
+                : { ...target, [field]: target[field] + 1 };
+            // The other side has the same log (e.g. it merged `a` earlier), with other content.
+            const merged = merge(other, a);
+            const b: SyncData = {
+              ...merged,
+              reviewLogs: merged.reviewLogs.map((l) => (l.id === target.id ? changed : l)),
+            };
+            expect(conflictingLogIds(a, b)).toEqual([target.id]);
+            expect(conflictingLogIds(b, a)).toEqual([target.id]);
+          },
+        ),
+        PARAMS,
+      );
     },
     TIMEOUT,
   );

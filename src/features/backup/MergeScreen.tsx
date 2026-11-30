@@ -111,11 +111,6 @@ function warningsOf(preview: MergePreview): string[] {
   if (changes.cards.deleted > 0) {
     list.push(`${plural(changes.cards.deleted, 'card')} on this device will become inactive.`);
   }
-  if (d.conflictingLogs > 0) {
-    list.push(
-      `${plural(d.conflictingLogs, 'review')} differ between the file and this device (damaged data); one copy is kept.`,
-    );
-  }
   return list;
 }
 

@@ -44,4 +44,9 @@ export type BackupError =
    * The data on this device would not pass backup validation, so its pre-merge copy could not be
    * restored by "Undo merge". Merging needs an explicit confirmation (`withoutUndo`).
    */
-  | { readonly kind: 'undo-unavailable' };
+  | { readonly kind: 'undo-unavailable' }
+  /**
+   * Review logs in the file have the same id as logs on this device but other content (damaged or
+   * hand-edited file). Logs are append-only and never rewritten, so nothing is merged.
+   */
+  | { readonly kind: 'log-conflict'; readonly logIds: readonly string[] };

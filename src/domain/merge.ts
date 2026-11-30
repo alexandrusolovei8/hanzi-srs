@@ -191,8 +191,6 @@ export interface MergeDiagnostics {
   readonly duplicateWordGroups: number;
   /** Groups of different cards for the same word + kind. */
   readonly duplicateCardGroups: number;
-  /** Review logs whose id appears on both sides with different content (data corruption). */
-  readonly conflictingLogs: number;
   /**
    * Cards (same id on both sides) reviewed on both sides since they last synced: each side has a
    * log of the card the other lacks. The merged card keeps the state of the latest review, so the
@@ -229,17 +227,34 @@ function countReviewedOnBoth(a: SyncData, b: SyncData): number {
   return a.cards.filter((c) => inB.has(c.id) && onlyA.has(c.id) && onlyB.has(c.id)).length;
 }
 
-/** Merges two data sets. Each input must be referentially valid (validated backup or the db). */
+/**
+ * Ids of review logs present on both sides with different content. Logs are append-only and never
+ * rewritten, so such data cannot be merged: the backup is rejected as damaged (SPEC §5). Sorted;
+ * the same whichever side is local.
+ */
+export function conflictingLogIds(a: SyncData, b: SyncData): string[] {
+  const byId = new Map(a.reviewLogs.map((l) => [l.id, l]));
+  return b.reviewLogs
+    .filter((l) => {
+      const other = byId.get(l.id);
+      return other !== undefined && other !== l && canonicalJson(other) !== canonicalJson(l);
+    })
+    .map((l) => l.id)
+    .sort();
+}
+
+/**
+ * Merges two data sets. Each input must be referentially valid (validated backup or the db), and
+ * they must not have conflicting review logs (check conflictingLogIds first).
+ */
 export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
   // Phase 1: join by id.
   const decks = joinById(local.decks, incoming.decks, maxBy(compareDecks));
   const joinedWords = joinById(local.words, incoming.words, maxBy(compareWords));
   const joinedCards = joinById(local.cards, incoming.cards, joinCards);
-  let conflictingLogs = 0;
-  const logs = joinById(local.reviewLogs, incoming.reviewLogs, (a, b) => {
-    if (a !== b && canonicalJson(a) !== canonicalJson(b)) conflictingLogs++;
-    return maxBy(compareLogs)(a, b);
-  });
+  // Same id on both sides means the same append-only log (callers reject conflicting content
+  // first, see conflictingLogIds); the max keeps the join well-defined either way.
+  const logs = joinById(local.reviewLogs, incoming.reviewLogs, maxBy(compareLogs));
 
   // Phase 2a: deck cascade.
   let cascadeDeletedWords = 0;
@@ -314,7 +329,6 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
       cascadeDeletedWords,
       duplicateWordGroups,
       duplicateCardGroups,
-      conflictingLogs,
       cardsReviewedOnBoth: countReviewedOnBoth(local, incoming),
       studiedWordsDeactivated: studiedWordsDeactivated.sort(),
       wordsHiddenByDeletedCopy: wordsHiddenByDeletedCopy.sort(),

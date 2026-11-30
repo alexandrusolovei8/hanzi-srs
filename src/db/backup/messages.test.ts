@@ -26,6 +26,12 @@ describe('describeBackupError', () => {
     expect(describeBackupError({ kind: 'undo-unavailable' })).toContain(
       'without the option to undo',
     );
+    expect(describeBackupError({ kind: 'log-conflict', logIds: ['a'] })).toContain(
+      '1 review in it has the same id',
+    );
+    expect(describeBackupError({ kind: 'log-conflict', logIds: ['a', 'b'] })).toContain(
+      '2 reviews in it have',
+    );
   });
 
   it('does not call an unreadable file an invalid backup', () => {

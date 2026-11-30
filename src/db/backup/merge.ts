@@ -4,6 +4,7 @@ import type { Clock } from '../../domain/clock.ts';
 import type { EntityDeps } from '../../domain/entity.ts';
 import {
   changesSince,
+  conflictingLogIds,
   countFutureRows,
   fingerprint,
   planMerge,
@@ -86,6 +87,8 @@ export async function previewMerge(
   const local = await db.transaction('r', [db.decks, db.words, db.cards, db.reviewLogs], () =>
     readSyncData(db),
   );
+  const conflicts = conflictingLogIds(local, incoming);
+  if (conflicts.length > 0) return err({ kind: 'log-conflict', logIds: conflicts });
   const plan = planMerge(local, incoming);
   const now = clock.now();
   return ok({
@@ -119,6 +122,9 @@ export async function mergeBackup(
       backupTables(db),
       async (): Promise<Result<MergeSummary, BackupError>> => {
         const local = await readSyncData(db);
+        // Checked again here: the data may have changed since the preview.
+        const conflicts = conflictingLogIds(local, incoming);
+        if (conflicts.length > 0) return err({ kind: 'log-conflict', logIds: conflicts } as const);
         const plan = planMerge(local, incoming);
         const summary = { changes: plan.changes, diagnostics: plan.diagnostics };
         // Nothing to change (e.g. the same file merged twice): keep the earlier snapshot, so

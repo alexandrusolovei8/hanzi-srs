@@ -104,6 +104,26 @@ describe('previewMerge', () => {
     expect(preview.futureRows.local).toBe(0);
   });
 
+  it('rejects a file whose review log has the same id as a local one but other content', async () => {
+    const { desktop, phone } = await twoDevices();
+    await addWords(phone, '再见');
+    await rateFirst(desktop, 'recognition', '你好');
+    const [log] = await desktop.db.reviewLogs.toArray();
+    if (!log) throw new Error('setup');
+    // A hand-edited or damaged file: the same log, another rating.
+    const file = JSON.parse(await fileOf(phone)) as { reviewLogs: unknown[] };
+    const edited = JSON.stringify({
+      ...file,
+      reviewLogs: [...file.reviewLogs, { ...log, rating: log.rating === 1 ? 4 : 1 }],
+    });
+    const before = await dataOf(desktop);
+
+    const rejected = { ok: false, error: { kind: 'log-conflict', logIds: [log.id] } };
+    expect(await desktop.repos.backup.merge(edited)).toEqual(rejected);
+    expect(await dataOf(desktop)).toEqual(before);
+    expect(await desktop.repos.backup.previewMerge(edited)).toEqual(rejected);
+  });
+
   it('applies the same migrations and validation as Restore', async () => {
     const { desktop } = await twoDevices();
     const file = JSON.parse(await fileOf(desktop)) as Record<string, unknown>;
