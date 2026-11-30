@@ -137,9 +137,34 @@ describe('mergeData', () => {
       expect(find(merged.cards, 'c1')?.deletedAt).toBeUndefined();
     });
 
-    it('lets the deletion win a tie', () => {
-      const { data: merged } = mergeBoth(edited(T0 + 20), deleted(T0 + 20));
+    it('lets the deletion win a tie between versions with the same content', () => {
+      const same = data({ ...base(), words: [word('w1', { updatedAt: T0 + 20 })] });
+      const { data: merged } = mergeBoth(same, deleted(T0 + 20));
       expect(find(merged.words, 'w1')?.deletedAt).toBe(T0 + 20);
+    });
+
+    it('decides a same-millisecond edit and delete by content, whichever side is local', () => {
+      // Canonical JSON: meaning "hi" > "hello", so the edit wins.
+      const { data: merged } = mergeBoth(edited(T0 + 20), deleted(T0 + 20));
+      expect(find(merged.words, 'w1')).toMatchObject({ meaning: 'hi' });
+      expect(find(merged.words, 'w1')?.deletedAt).toBeUndefined();
+    });
+
+    it('is associative when a duplicate deleted by normalization meets a concurrent edit', () => {
+      // Minimal counterexample found by the property tests (merge.property.test.ts).
+      const t = T0 + 2;
+      const a = data({
+        decks: [deck('d1')],
+        words: [word('w1', { updatedAt: t, meaning: 'a' }), word('w2', { deletedAt: T0 })],
+      });
+      const b = data({
+        decks: [deck('d1')],
+        words: [word('w1', { deletedAt: T0 }), word('w2', { updatedAt: t })],
+      });
+      const c = data({ decks: [deck('d1')], words: [word('w1', { updatedAt: t, meaning: 'b' })] });
+      const left = mergeData(mergeData(a, b).data, c).data;
+      expect(mergeData(a, mergeData(b, c).data).data).toEqual(left);
+      expect(find(left.words, 'w1')).toMatchObject({ meaning: 'b', deletedAt: t });
     });
 
     it('reactivates the cards of a word restored on the other device', () => {

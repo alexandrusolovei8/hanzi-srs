@@ -145,7 +145,10 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
    - **ReviewLog:** union by id. The same id with different content (only possible with corrupted data) keeps the
      greater canonical JSON and is reported as a conflict. Logs are never removed.
    - **Word:** greater `updatedAt` wins; deleting and restoring are edits (they bump `updatedAt`), so an edit on one
-     device and a delete on the other is decided by which happened later. Tie: the deleted version wins.
+     device and a delete on the other is decided by which happened later. Same `updatedAt`: the content
+     (canonical JSON without `deletedAt`) decides, and the deleted version wins only between versions with the
+     same content. (Deciding by deletion first is not associative: a duplicate deleted in phase 2 keeps its
+     `updatedAt` and would then beat a concurrent edit it never saw — found by the property tests.)
    - **Deck:** **deleting always wins** (remove-wins), then greater `updatedAt`. There is no way to bring a deck back,
      and a sticky deck deletion keeps the cascade to its words associative.
    - **Card:** the FSRS state comes from the version with the greater `lastReviewAt` (never reviewed counts as −∞),

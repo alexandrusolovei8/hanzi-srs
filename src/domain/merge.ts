@@ -55,9 +55,22 @@ const compareDecks: Compare<Deck> = chain(
   byCanonical,
 );
 
-/** Words: the latest edit wins (deleting and restoring are edits); a deletion wins a tie. */
+/** A row without `deletedAt`: what was written, apart from whether it is deleted. */
+function contentOf<T extends EntityBase>(row: T): Omit<T, 'deletedAt'> {
+  const { deletedAt, ...rest } = row;
+  return rest;
+}
+
+/**
+ * Words: the latest edit wins (deleting and restoring are edits). On the same `updatedAt` the
+ * content decides, and a deletion wins only between versions with the same content. Comparing
+ * the deletion before the content would not be associative: normalization deletes a duplicate
+ * without changing its `updatedAt`, and that derived deletion would then beat a concurrent edit
+ * of the same word that it had never seen (found by the property tests).
+ */
 const compareWords: Compare<Word> = chain(
   (a, b) => cmpNum(a.updatedAt, b.updatedAt),
+  (a, b) => byCanonical(contentOf(a), contentOf(b)),
   (a, b) => cmpBool(isDeleted(a), isDeleted(b)),
   byCanonical,
 );
