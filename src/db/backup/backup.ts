@@ -39,8 +39,14 @@ export async function readBackupFile(
   maxBytes: number = BACKUP_MAX_FILE_BYTES,
 ): Promise<Result<string, BackupError>> {
   if (file.size > maxBytes) return err({ kind: 'file-too-large', bytes: file.size, maxBytes });
+  let bytes: ArrayBuffer;
   try {
-    return ok(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
+    bytes = await file.arrayBuffer();
+  } catch {
+    return err({ kind: 'read-failed' });
+  }
+  try {
+    return ok(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     return err({ kind: 'not-utf8' });
   }

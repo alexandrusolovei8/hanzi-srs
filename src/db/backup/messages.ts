@@ -12,6 +12,8 @@ export function describeBackupError(error: BackupError): string {
   switch (error.kind) {
     case 'file-too-large':
       return `The file is ${formatMegabytes(error.bytes)}; the limit is ${formatMegabytes(error.maxBytes)}. Choose a Hanzi SRS backup file.`;
+    case 'read-failed':
+      return 'The file could not be read. If it is in iCloud Drive, open it in the Files app first so it downloads, then choose it again.';
     case 'not-utf8':
     case 'invalid-json':
       return 'This file is not a Hanzi SRS backup (it is not valid JSON). Choose the .json file created by "Export backup".';

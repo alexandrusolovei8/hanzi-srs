@@ -20,6 +20,12 @@ describe('describeBackupError', () => {
     );
   });
 
+  it('does not call an unreadable file an invalid backup', () => {
+    const text = describeBackupError({ kind: 'read-failed' });
+    expect(text).toContain('could not be read');
+    expect(text).not.toContain('not a Hanzi SRS backup');
+  });
+
   it('lists the first validation issues and how many more there are', () => {
     const issues = [
       { path: 'words[0].hanzi', message: 'expected a string' },

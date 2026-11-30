@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Grade } from '../../domain/card.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
@@ -110,6 +110,13 @@ describe('readBackupFile', () => {
   it('reads UTF-8 text and strips a BOM', async () => {
     const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('{"a":"你"}')]);
     expect(unwrap(await readBackupFile(new Blob([bytes])))).toBe('{"a":"你"}');
+  });
+
+  it('reports a file that cannot be read (e.g. an iCloud file not downloaded) as a read failure', async () => {
+    const blob = new Blob(['{}']);
+    vi.spyOn(blob, 'arrayBuffer').mockRejectedValue(new DOMException('x', 'NotReadableError'));
+    const result = await readBackupFile(blob);
+    expect(!result.ok && result.error.kind).toBe('read-failed');
   });
 
   it('rejects invalid UTF-8 and files over the size limit before reading them', async () => {

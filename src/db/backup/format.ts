@@ -29,6 +29,8 @@ export const BACKUP_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export type BackupError =
   | { readonly kind: 'file-too-large'; readonly bytes: number; readonly maxBytes: number }
+  /** The browser could not read the file (e.g. an iCloud file that is not downloaded yet). */
+  | { readonly kind: 'read-failed' }
   | { readonly kind: 'not-utf8' }
   | { readonly kind: 'invalid-json'; readonly message: string }
   | { readonly kind: 'unsupported-version'; readonly found: unknown; readonly supported: number }
