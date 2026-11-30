@@ -168,11 +168,23 @@ export async function replaceAllData(
   };
 }
 
+/**
+ * Whether an IndexedDB/Dexie error is (or was caused by) a full device. The quota shows up as a
+ * QuotaExceededError (DOMException or Dexie's own), as the `inner` cause of a Dexie error (e.g. an
+ * AbortError when the transaction fails to commit), possibly nested, or among the `failures` of a
+ * BulkError. Recognized by error name only, never by message text.
+ */
+export function isQuotaError(e: unknown, seen: Set<unknown> = new Set()): boolean {
+  if (typeof e !== 'object' || e === null || seen.has(e)) return false;
+  seen.add(e);
+  if ((e as { name?: unknown }).name === 'QuotaExceededError') return true;
+  const { inner, failures } = e as { inner?: unknown; failures?: unknown };
+  if (isQuotaError(inner, seen)) return true;
+  return Array.isArray(failures) && failures.some((f) => isQuotaError(f, seen));
+}
+
 export function writeError(e: unknown): BackupError {
-  const names = [e, (e as { inner?: unknown } | null)?.inner].map((x) =>
-    x instanceof Error || x instanceof DOMException ? x.name : undefined,
-  );
-  if (names.includes('QuotaExceededError')) return { kind: 'storage-full' };
+  if (isQuotaError(e)) return { kind: 'storage-full' };
   return { kind: 'write-failed', message: e instanceof Error ? e.message : String(e) };
 }
 

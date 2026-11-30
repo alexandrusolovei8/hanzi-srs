@@ -1,3 +1,4 @@
+import { Dexie } from 'dexie';
 import { describe, expect, it, vi } from 'vitest';
 import { CardState, Grade } from '../../domain/card.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
@@ -254,6 +255,23 @@ describe('mergeBackup', () => {
     expect(result).toMatchObject({ ok: false, error: { kind: 'write-failed' } });
     expect(await dataOf(desktop)).toEqual(before);
     expect(await desktop.repos.backup.undoInfo()).toBeUndefined();
+  });
+
+  it('says the device is full when a bulk write fails on the quota (BulkError)', async () => {
+    const { desktop, phone } = await twoDevices();
+    await addWords(phone, '再见');
+    const before = await dataOf(desktop);
+    vi.spyOn(desktop.db.cards, 'bulkPut').mockRejectedValueOnce(
+      new Dexie.BulkError('bulkPut(): 1 of 2 operations failed', {
+        1: new DOMException('quota', 'QuotaExceededError'),
+      }),
+    );
+
+    expect(await desktop.repos.backup.merge(await fileOf(phone))).toEqual({
+      ok: false,
+      error: { kind: 'storage-full' },
+    });
+    expect(await dataOf(desktop)).toEqual(before);
   });
 
   it('applies nothing and says the device is full when the snapshot exceeds the quota', async () => {

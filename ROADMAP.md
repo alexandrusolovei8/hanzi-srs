@@ -165,6 +165,9 @@ Manual check on iPhone (installed Home Screen app):
 - Merge a file exported on the desktop; then export on the phone and merge on the desktop — unverified
 - "Save pre-merge copy" opens the share sheet; on a second tap if Safari asks for one — unverified
 - Undo merge after a few reviews: the count matches — unverified
+- Storage full on a real iPhone: merge with almost no free space and check that the "not enough free storage"
+  message appears (not a generic write error). Tests cover QuotaExceededError by name, nested in `inner` (e.g. an
+  AbortError at commit) and among BulkError `failures`; which shape Safari really sends is not known — unverified
 
 **Acceptance:** merge tests over fake IndexedDB (new, newer, older and soft-deleted rows; `ReviewLog` stays append-only); one transaction, all-or-nothing.
 
