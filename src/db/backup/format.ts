@@ -35,4 +35,8 @@ export type BackupError =
   | { readonly kind: 'invalid-json'; readonly message: string }
   | { readonly kind: 'unsupported-version'; readonly found: unknown; readonly supported: number }
   | { readonly kind: 'invalid'; readonly issues: readonly BackupIssue[] }
-  | { readonly kind: 'write-failed'; readonly message: string };
+  | { readonly kind: 'write-failed'; readonly message: string }
+  /** The device ran out of storage (e.g. for the pre-merge snapshot). Nothing was written. */
+  | { readonly kind: 'storage-full' }
+  /** "Undo merge" without a pre-merge snapshot (already undone, or replaced by a restore). */
+  | { readonly kind: 'no-snapshot' };

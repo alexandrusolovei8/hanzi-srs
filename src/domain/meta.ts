@@ -14,12 +14,23 @@ export interface TopicSelection {
   readonly deckId: string;
 }
 
+/**
+ * All data as it was just before the last merge (SPEC §5 "Merge"), for "Undo merge". `backup` is a
+ * backup object at the format of that moment; it is validated again before it is restored.
+ */
+export interface PreMergeSnapshot {
+  /** When the merge was applied (epoch ms). */
+  readonly takenAt: number;
+  readonly backup: unknown;
+}
+
 export interface MetaValues {
   readonly daySettings: DaySettings;
   readonly session: ReviewSession;
   /** When the user last exported a backup (epoch ms). */
   readonly lastExportAt: number;
   readonly topic: TopicSelection;
+  readonly preMerge: PreMergeSnapshot;
 }
 
 export type MetaKey = keyof MetaValues;
@@ -42,4 +53,6 @@ export const META_GUARDS: { readonly [K in MetaKey]: (value: unknown) => value i
     lastExportAt: isTimestamp,
     topic: (v): v is TopicSelection =>
       isRecord(v) && typeof v.deckId === 'string' && v.deckId !== '',
+    preMerge: (v): v is PreMergeSnapshot =>
+      isRecord(v) && isTimestamp(v.takenAt) && isRecord(v.backup),
   };

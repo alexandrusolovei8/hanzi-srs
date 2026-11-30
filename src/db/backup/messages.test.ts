@@ -20,6 +20,11 @@ describe('describeBackupError', () => {
     );
   });
 
+  it('explains a full device and a missing pre-merge snapshot', () => {
+    expect(describeBackupError({ kind: 'storage-full' })).toContain('Nothing was changed');
+    expect(describeBackupError({ kind: 'no-snapshot' })).toContain('no merge to undo');
+  });
+
   it('does not call an unreadable file an invalid backup', () => {
     const text = describeBackupError({ kind: 'read-failed' });
     expect(text).toContain('could not be read');

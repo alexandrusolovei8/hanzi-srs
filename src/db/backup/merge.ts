@@ -1,0 +1,149 @@
+// Merge a backup into the device data (SPEC §5 "Merge"): same read limits, migrations and
+// validation as Restore; the merge itself is the pure `planMerge` from the domain.
+import type { Clock } from '../../domain/clock.ts';
+import type { EntityDeps } from '../../domain/entity.ts';
+import { countFutureRows, planMerge, type MergePlan } from '../../domain/merge.ts';
+import type { PreMergeSnapshot } from '../../domain/meta.ts';
+import { err, ok, type Result } from '../../domain/result.ts';
+import type { HanziDb } from '../database.ts';
+import { generateMissingCards } from '../repositories/cardGeneration.ts';
+import { createMetaRepository } from '../repositories/meta.ts';
+import {
+  backupTables,
+  prepareBackup,
+  readSyncData,
+  rebuildCharacters,
+  replaceAllData,
+  writeError,
+  type ImportSummary,
+} from './backup.ts';
+import { BACKUP_SCHEMA_VERSION, type Backup, type BackupError } from './format.ts';
+
+export interface MergePreview {
+  readonly exportedAt: number;
+  readonly changes: MergePlan['changes'];
+  readonly diagnostics: MergePlan['diagnostics'];
+  /** Rows with `updatedAt` more than 24 h ahead of this device's clock, per side. */
+  readonly futureRows: { readonly incoming: number; readonly local: number };
+}
+
+export interface MergeSummary {
+  readonly changes: MergePlan['changes'];
+  readonly diagnostics: MergePlan['diagnostics'];
+  /** Cards created for merged words that had none (e.g. words from a backup made before M5). */
+  readonly generatedCards: number;
+  /** When the pre-merge snapshot was taken (= when the merge was applied). */
+  readonly takenAt: number;
+}
+
+/** Validates the backup like Restore and computes what merging it would change. Writes nothing. */
+export async function previewMerge(
+  db: HanziDb,
+  raw: unknown,
+  clock: Clock,
+): Promise<Result<MergePreview, BackupError>> {
+  const prepared = prepareBackup(raw);
+  if (!prepared.ok) return prepared;
+  const incoming = prepared.value;
+  const local = await db.transaction('r', [db.decks, db.words, db.cards, db.reviewLogs], () =>
+    readSyncData(db),
+  );
+  const plan = planMerge(local, incoming);
+  const now = clock.now();
+  return ok({
+    exportedAt: incoming.exportedAt,
+    changes: plan.changes,
+    diagnostics: plan.diagnostics,
+    futureRows: { incoming: countFutureRows(incoming, now), local: countFutureRows(local, now) },
+  });
+}
+
+/**
+ * Merges the backup into the device data in ONE transaction: recomputes the merge from the
+ * current data (it may have changed since the preview), saves the pre-merge snapshot first (if it
+ * does not fit, nothing is applied), writes only the changed rows, rebuilds characters, clears the
+ * review session and generates missing cards. `meta` is not merged.
+ */
+export async function mergeBackup(
+  db: HanziDb,
+  raw: unknown,
+  deps: EntityDeps,
+): Promise<Result<MergeSummary, BackupError>> {
+  const prepared = prepareBackup(raw);
+  if (!prepared.ok) return prepared;
+  const incoming = prepared.value;
+
+  try {
+    return ok(
+      await db.transaction('rw', backupTables(db), async () => {
+        const local = await readSyncData(db);
+        const takenAt = deps.clock.now();
+        const backup: Backup = {
+          schemaVersion: BACKUP_SCHEMA_VERSION,
+          exportedAt: takenAt,
+          ...local,
+        };
+        const snapshot: PreMergeSnapshot = { takenAt, backup };
+        await db.meta.put({ key: 'preMerge', value: snapshot });
+
+        const plan = planMerge(local, incoming);
+        await db.decks.bulkPut([...plan.writes.decks]);
+        await db.words.bulkPut([...plan.writes.words]);
+        await db.cards.bulkPut([...plan.writes.cards]);
+        await db.reviewLogs.bulkPut([...plan.writes.reviewLogs]);
+        await rebuildCharacters(db, plan.merged.words);
+        await db.meta.delete('session');
+        const generatedCards = await generateMissingCards(db, deps);
+        return { changes: plan.changes, diagnostics: plan.diagnostics, generatedCards, takenAt };
+      }),
+    );
+  } catch (e) {
+    return err(writeError(e));
+  }
+}
+
+function readSnapshot(db: HanziDb): Promise<PreMergeSnapshot | undefined> {
+  return createMetaRepository(db).get('preMerge');
+}
+
+export interface UndoInfo {
+  readonly takenAt: number;
+  /** Reviews made after the merge (`reviewedAt` later than the snapshot): undoing discards them. */
+  readonly reviewsSince: number;
+}
+
+/** Whether a merge can be undone, and what undoing it would discard. */
+export async function undoInfo(db: HanziDb): Promise<UndoInfo | undefined> {
+  return db.transaction('r', [db.meta, db.reviewLogs], async () => {
+    const snapshot = await readSnapshot(db);
+    if (!snapshot) return undefined;
+    const reviewsSince = await db.reviewLogs.where('reviewedAt').above(snapshot.takenAt).count();
+    return { takenAt: snapshot.takenAt, reviewsSince };
+  });
+}
+
+/** The pre-merge data as a backup object, to save it as a file. */
+export async function preMergeBackup(db: HanziDb): Promise<unknown> {
+  return (await readSnapshot(db))?.backup;
+}
+
+/**
+ * Replaces all data with the pre-merge snapshot (validated like any backup) and drops the
+ * snapshot, in one transaction.
+ */
+export async function undoMerge(
+  db: HanziDb,
+  deps: EntityDeps,
+): Promise<Result<ImportSummary, BackupError>> {
+  try {
+    return await db.transaction('rw', backupTables(db), async () => {
+      const snapshot = await readSnapshot(db);
+      if (!snapshot) return err({ kind: 'no-snapshot' } as const);
+      const prepared = prepareBackup(snapshot.backup);
+      if (!prepared.ok) return prepared;
+      return ok(await replaceAllData(db, prepared.value, deps));
+    });
+  } catch (e) {
+    return err(writeError(e));
+  }
+}
