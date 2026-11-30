@@ -27,8 +27,12 @@ Out of scope (later phases): TTS audio, tone drills, photo → words, cross-devi
 
 ## 4. Stack
 
-React 19 · TypeScript (strict) · Vite · vite-plugin-pwa · Dexie 4 + dexie-react-hooks · ts-fsrs · pinyin-pro · hanzi-writer · react-router · Tailwind CSS · Vitest + fake-indexeddb + Testing Library · Playwright (WebKit).
+React 19 · TypeScript (strict) · Vite · vite-plugin-pwa · Dexie 4 · ts-fsrs · pinyin-pro · hanzi-writer · Tailwind CSS · Vitest + fake-indexeddb + Testing Library · Playwright (WebKit, from M5).
 Exact versions pinned in M0 (`npm view <pkg> version`).
+
+Not used (decided in M4a, revisit if needed): **dexie-react-hooks** — screens reload from the repositories after each write
+(the review session lives in the database, so `review.load()` after every rating is enough); **react-router** — four screens
+switched by a state value in `App`, and GitHub Pages has no SPA fallback for deep links anyway.
 
 ## 5. Data model
 
@@ -51,7 +55,8 @@ ReviewLog { id, cardId, rating, reviewedAt, durationMs,
             createdAt, updatedAt }                   // append-only: never updated or deleted
 ```
 
-Each new Word creates one `recognition` and one `production` card.
+Each new Word gets one `recognition` card (since M4, created on import, at startup and after a restore — idempotent) and,
+from M5, one `production` card.
 
 **FSRS alignment** (installed `ts-fsrs` 6.0.0; its resolved public types were diffed against 6.0.1 and are identical, 2026-11-28): field names follow ts-fsrs v6
 (`dueAt`, `lastReviewAt`, `scheduledDays`, `learningStep`, `stabilityFast`); model is **FSRS-7**
@@ -95,6 +100,11 @@ Pipeline: `parse → enrich → preview → commitImport` (dedupe, one transacti
 - **Import replaces all local data** in a single transaction (all-or-nothing: on any failure the previous data stays intact). The UI must confirm before importing.
 - **Merge** (combining a backup with existing data by `id`/`updatedAt`) is deferred until cross-device sync exists.
 - `Character` rows are not exported; they are derived from Words and rebuilt after import.
+- **Export** (home screen): file `hanzi-srs-backup-YYYY-MM-DD.json` sent to the share sheet (`navigator.share` when `canShare`
+  accepts files) or downloaded otherwise. `lastExportAt` is stored in the device-local `meta` table only when the file left the
+  app (not on a cancelled share). Home shows "Last backup: N days ago" and warns after 7 days or if there was none.
+- **Restore** (screen behind the backup panel): file read with a 50 MB limit and strict UTF-8 → same migrate + validate as
+  import → preview of the backup and of the data it deletes → explicit checkbox → one-transaction import.
 
 ## 6. Dictionary
 

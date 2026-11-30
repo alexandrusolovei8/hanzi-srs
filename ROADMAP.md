@@ -55,11 +55,26 @@ Manual check on iPhone (installed Home Screen app):
 
 ## M4 — FSRS review
 
-- [ ] Card generation (recognition + production) on word creation
-- [ ] ts-fsrs wrapper in `domain/`; due queue
-- [ ] Review session UI (recognition), ratings, ReviewLog append
+- [x] Card generation on word creation — recognition only (decision D6); production cards move to M5 with Hanzi Writer. Also runs at startup (idempotent) and after a backup restore.
+- [x] ts-fsrs wrapper in `domain/` (scheduler port + lazy ts-fsrs 6.0.0 adapter); study day with local cutoff; due queue
+- [x] Review session UI (recognition), ratings, ReviewLog append (card + log in one transaction; double tap writes one log)
+- [x] Home screen with due counts, state navigation (no router), backup export (share sheet / download) with "Last backup" reminder, restore screen with explicit confirmation, `navigator.storage.persist()` (best effort)
+- [ ] M4b: settings screen (new cards per day, day cutoff, desired retention)
+- [ ] Subagent `test-writer` + `/code-review` on the M4 branch
 
-**Acceptance:** fake-clock tests (Good pushes `due` forward, Again resets); e2e: complete a session, reload, due count updated.
+**Status:** M4a done 2026-11-30 on `feat/m4-review` (not merged yet). 354 tests, ~99.8% line coverage on domain/db/importers. Review and restore are lazy chunks (review 8.6 KB, ts-fsrs FSRS-7 model 6.3 KB, loaded on first review).
+E2E deferred to M5: Playwright is added there (WebKit, iPhone viewport) and the M4 acceptance e2e ("complete a session, reload, due count updated") is written with it. Until then the same flow is covered by component tests over fake IndexedDB (resume after closing the app, leave and return mid-session, home recount).
+Manual check on iPhone (installed Home Screen app):
+
+- Review one-handed: buttons reachable, no accidental double rating — unverified
+- Resume: close the app mid-session from the app switcher, reopen — unverified
+- Export: the share sheet opens with the .json file and "Save to Files" works; if Safari refuses (gesture expired), "Save backup file" appears and works on the second tap — unverified
+- Export offline (airplane mode) — unverified
+- `navigator.storage.persist()`: check what it returns on iOS (Web Inspector: `await navigator.storage.persisted()`) — unverified
+- Restore: pick the exported file from Files, confirm, data replaced — unverified
+- "Last backup" reminder after 7 days (or by changing the device date) — unverified
+
+**Acceptance:** fake-clock tests (Good pushes `due` forward, Again resets); e2e: complete a session, reload, due count updated (moved to M5, see Status).
 **Claude Code:** Subagent `test-writer` + `/code-review` — separating author from reviewer.
 **SE concept:** Functional core / imperative shell; deterministic tests via dependency injection (clock).
 
@@ -68,8 +83,9 @@ Manual check on iPhone (installed Home Screen app):
 - [ ] Hanzi Writer adapter; self-hosted stroke data with SW runtime cache
 - [ ] Production cards (meaning → write hanzi) with mistake-based rating suggestion
 - [ ] Free practice mode per character
+- [ ] Add Playwright (`npm run e2e`, WebKit + iPhone viewport) and the M4 review e2e: complete a session, reload, due count updated
 
-**Acceptance:** Playwright e2e in WebKit with iPhone viewport; works in airplane mode after first load.
+**Acceptance:** Playwright e2e in WebKit with iPhone viewport (including the M4 review flow); works in airplane mode after first load.
 **Claude Code:** MCP (Playwright server) — Claude drives the real app, takes screenshots, verifies touch UI.
 **SE concept:** Adapter pattern for third-party libraries; offline-first caching strategies (precache vs runtime cache).
 
