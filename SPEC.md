@@ -13,22 +13,25 @@
 
 ## 3. MVP scope
 
-| Feature          | Description                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Import           | UTF-8 CSV file with header `hanzi,pinyin,meaning,tags` (comma/semicolon/tab auto-detected). Preview before commit, dedupe by deck + hanzi. |
-| Enrichment       | Missing pinyin → `pinyin-pro`. Missing meaning → CC-CEDICT lookup (English). User can edit any field; `meaningSource` tracks origin.       |
-| Review (FSRS)    | `ts-fsrs` scheduling. Ratings Again/Hard/Good/Easy. Every review appends a `ReviewLog`.                                                    |
-| Card kinds       | `recognition`: hanzi → meaning + pinyin. `production`: meaning → write hanzi (Hanzi Writer quiz; stroke mistakes suggest a rating).        |
-| Writing practice | Free stroke-order practice per character, outside the schedule.                                                                            |
-| Backup           | Export/import full JSON backup with `schemaVersion`. Periodic reminder.                                                                    |
-| Stats            | Due today, reviewed today, streak (days).                                                                                                  |
+| Feature       | Description                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Import        | UTF-8 CSV file with header `hanzi,pinyin,meaning,tags` (comma/semicolon/tab auto-detected). Preview before commit, dedupe by deck + hanzi. |
+| Enrichment    | Missing pinyin → `pinyin-pro`. Missing meaning stays empty (CC-CEDICT lookup: future version). User can edit any field.                    |
+| Review (FSRS) | `ts-fsrs` scheduling. Ratings Again/Hard/Good/Easy. Every review appends a `ReviewLog`.                                                    |
+| Card kinds    | `recognition`: hanzi → meaning + pinyin. `production`: meaning → write hanzi by hand, reveal, self-assess (no Hanzi Writer).               |
+| Free practice | Practice outside the schedule. Stroke-order checking (Hanzi Writer): future version.                                                       |
+| Backup        | Export/import full JSON backup with `schemaVersion`. Periodic reminder. Import can merge with existing data.                               |
+| Stats         | Due today, reviewed today, streak (days).                                                                                                  |
+| Theme         | Light / dark.                                                                                                                              |
+
+Future version: CC-CEDICT dictionary (§6) and Hanzi Writer (stroke-checked production cards and stroke-order practice).
 
 Out of scope (later phases): TTS audio, tone drills, photo → words, cross-device sync, AI tutor agent, push notifications.
 
 ## 4. Stack
 
-React 19 · TypeScript (strict) · Vite · vite-plugin-pwa · Dexie 4 · ts-fsrs · pinyin-pro · hanzi-writer · Tailwind CSS · Vitest + fake-indexeddb + Testing Library · Playwright (WebKit, from M5).
-Exact versions pinned in M0 (`npm view <pkg> version`).
+React 19 · TypeScript (strict) · Vite · vite-plugin-pwa · Dexie 4 · ts-fsrs · pinyin-pro · Tailwind CSS · Vitest + fake-indexeddb + Testing Library · Playwright (WebKit, from M5).
+Exact versions pinned in M0 (`npm view <pkg> version`). hanzi-writer arrives with the future version.
 
 Not used (decided in M4a, revisit if needed): **dexie-react-hooks** — screens reload from the repositories after each write
 (the review session lives in the database, so `review.load()` after every rating is enough); **react-router** — four screens
@@ -98,7 +101,7 @@ Pipeline: `parse → enrich → preview → commitImport` (dedupe, one transacti
 `{ schemaVersion, exportedAt, decks, words, cards, reviewLogs }`. Import validates the schema version and runs migrations before writing.
 
 - **Import replaces all local data** in a single transaction (all-or-nothing: on any failure the previous data stays intact). The UI must confirm before importing.
-- **Merge** (combining a backup with existing data by `id`/`updatedAt`) is deferred until cross-device sync exists.
+- **Merge** (combining a backup with existing data by `id`/`updatedAt`) is planned after M5 (ROADMAP "Merge import").
 - `Character` rows are not exported; they are derived from Words and rebuilt after import.
 - **Export** (home screen): file `hanzi-srs-backup-YYYY-MM-DD.json` sent to the share sheet (`navigator.share` when `canShare`
   accepts files) or downloaded otherwise. `lastExportAt` is stored in the device-local `meta` table only when the file left the
@@ -106,7 +109,7 @@ Pipeline: `parse → enrich → preview → commitImport` (dedupe, one transacti
 - **Restore** (screen behind the backup panel): file read with a 50 MB limit and strict UTF-8 → same migrate + validate as
   import → preview of the backup and of the data it deletes → explicit checkbox → one-transaction import.
 
-## 6. Dictionary
+## 6. Dictionary _(future version)_
 
 - `scripts/build-cedict.ts` downloads CC-CEDICT, parses it and writes JSON shards to `public/data/cedict/` keyed by first character (bucketed).
 - Shards are fetched lazily and cached by the service worker (no full precache).
@@ -131,6 +134,6 @@ All data licenses live in `public/data/LICENSES/` and are linked from the About 
 
 ## 9. Non-functional
 
-- Works fully offline after first load (except first fetch of a dictionary shard / stroke data).
+- Works fully offline after first load (in the future version: except first fetch of a dictionary shard / stroke data).
 - Review screen usable one-handed on iPhone; touch targets ≥ 44 px.
 - Domain and db layers ≥ 80% test coverage.

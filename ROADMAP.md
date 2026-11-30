@@ -1,7 +1,7 @@
 # ROADMAP — hanzi-srs
 
-Execution order: **M0 → M1 → M2 → M4 → M5 → M3** (MVP), then optional **M6**, **M7**.
-A usable study app comes before the dictionary. Each milestone ends deployed to GitHub Pages.
+Execution order: **M0 → M1 → M2 → M4 → M5 (simple) → Merge import → M4b → Real use → Deck MCP server → Portfolio**, then optional **M7-mini**.
+M3 (dictionary) and Hanzi Writer move to a [future version](#future-version). Each milestone ends deployed to GitHub Pages.
 
 Legend per milestone: **Deliverable** · **Acceptance** (how it's tested) · **Claude Code** feature learned · **SE concept** practiced.
 
@@ -59,9 +59,7 @@ Manual check on iPhone (installed Home Screen app):
 - [x] ts-fsrs wrapper in `domain/` (scheduler port + lazy ts-fsrs 6.0.0 adapter); study day with local cutoff; due queue
 - [x] Review session UI (recognition), ratings, ReviewLog append (card + log in one transaction; double tap writes one log)
 - [x] Home screen with due counts, state navigation (no router), backup export (share sheet / download) with "Last backup" reminder, restore screen with explicit confirmation, `navigator.storage.persist()` (best effort)
-- [ ] M4b: settings screen (new cards per day, day cutoff, desired retention)
-- [ ] M4b (from the code review, 2026-11-30): a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
-- [ ] M4b (from the code review, 2026-11-30): cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
+- [ ] M4b: see [M4b](#m4b--settings--review-polish) (after M5 and merge import)
 - [ ] Subagent `test-writer` + `/code-review` on the M4 branch
 - [ ] Unify repository errors with `Result`: reads used by screens (`review.load`/`peek`, `backup.deviceCounts`/`lastExportAt`, `finishSession`) still throw on IndexedDB errors; screens catch them and show an error with "Try again" (code review, 2026-11-30). Return `Result<_, RepoError>` as CLAUDE.md asks, and give `ImportScreen`'s `decks.list()` (M2, no catch yet) the same treatment.
 
@@ -81,18 +79,46 @@ Manual check on iPhone (installed Home Screen app):
 **Claude Code:** Subagent `test-writer` + `/code-review` — separating author from reviewer.
 **SE concept:** Functional core / imperative shell; deterministic tests via dependency injection (clock).
 
-## M5 — Writing
+## M5 — Theme, free practice & writing (simple)
 
-- [ ] Hanzi Writer adapter; self-hosted stroke data with SW runtime cache
-- [ ] Production cards (meaning → write hanzi) with mistake-based rating suggestion
-- [ ] Free practice mode per character
+No Hanzi Writer: writing is checked by the user, not by stroke data (Hanzi Writer moves to the [future version](#future-version)).
+
+- [ ] Theme (light / dark)
+- [ ] Free practice mode, outside the schedule
+- [ ] Production cards (meaning → write hanzi by hand) with self-assessment: reveal the hanzi, then rate Again/Hard/Good/Easy
 - [ ] Add Playwright (`npm run e2e`, WebKit + iPhone viewport) and the M4 review e2e: complete a session, reload, due count updated
 
 **Acceptance:** Playwright e2e in WebKit with iPhone viewport (including the M4 review flow); works in airplane mode after first load.
 **Claude Code:** MCP (Playwright server) — Claude drives the real app, takes screenshots, verifies touch UI.
-**SE concept:** Adapter pattern for third-party libraries; offline-first caching strategies (precache vs runtime cache).
+**SE concept:** Extending the domain model (a second card kind) without breaking scheduling; UI theming with design tokens.
 
-## M3 — Dictionary (CC-CEDICT)
+## Merge import
+
+- [ ] Import a backup by merging it with the existing data (by `id` / `updatedAt`) instead of replacing everything (SPEC §5 "Backup format")
+
+**Acceptance:** merge tests over fake IndexedDB (new, newer, older and soft-deleted rows; `ReviewLog` stays append-only); one transaction, all-or-nothing.
+
+## M4b — Settings & review polish
+
+- [ ] Settings screen (new cards per day, day cutoff, desired retention)
+- [ ] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
+- [ ] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
+
+## Real use
+
+- [ ] Use the installed app daily on iPhone; run the pending manual checks (M2, M4) and log what breaks or is missing
+
+## Deck MCP server
+
+- [ ] MCP server that creates decks for the app through a file bridge: it writes files the app imports (no backend, no network link to the app)
+
+## Portfolio
+
+- [ ] Present the project as a portfolio piece
+
+## Future version
+
+### M3 — Dictionary (CC-CEDICT)
 
 - [ ] `scripts/build-cedict.ts`: download → parse → bucketed JSON shards
 - [ ] `dictionary/` lazy lookup; meaning enrichment in import pipeline
@@ -101,6 +127,14 @@ Manual check on iPhone (installed Home Screen app):
 **Acceptance:** lookup test on a mini-CEDICT fixture; shard served from SW cache offline; attribution visible.
 **Claude Code:** Subagent `license-data-auditor` — checks diffs for license/attribution compliance in an isolated context.
 **SE concept:** Data pipelines (ETL), lazy loading & sharding, open-data license compliance.
+
+### Hanzi Writer (moved out of M5)
+
+- [ ] Hanzi Writer adapter; self-hosted stroke data with SW runtime cache
+- [ ] Production cards checked by Hanzi Writer quiz, with mistake-based rating suggestion
+- [ ] Stroke-order practice per character
+
+**SE concept:** Adapter pattern for third-party libraries; offline-first caching strategies (precache vs runtime cache).
 
 ---
 
@@ -113,7 +147,9 @@ Manual check on iPhone (installed Home Screen app):
 **Claude Code:** Custom slash commands (`/release`, `/ios-check`) for repeatable checklists.
 **SE concept:** Time & timezone correctness; defensive design against platform data loss.
 
-## M7 — Automation _(optional)_
+## M7-mini — Automation _(optional)_
+
+Mini: only the PR review action is planned; the other two items are stretch goals.
 
 - [ ] `anthropics/claude-code-action` for PR review
 - [ ] Headless `claude -p` step in CI
