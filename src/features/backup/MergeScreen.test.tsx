@@ -122,6 +122,28 @@ describe('MergeScreen', () => {
     expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
   });
 
+  it('warns about cards reviewed on both devices whose older state is replaced', async () => {
+    const { user, other, db, deps } = await setup();
+    const [card] = await db.cards.toArray(); // the same card id exists on both devices
+    if (!card) throw new Error('setup');
+    // Reviewed here…
+    const here = deps.clock.now();
+    await db.cards.put({ ...card, lastReviewAt: here, reps: 1, updatedAt: here });
+    await db.reviewLogs.add(makeReviewLog(deps, card, { id: 'mine', reviewedAt: here }));
+    // …and on the other device, later.
+    const later = here + 1000;
+    await other.db.cards.put({ ...card, lastReviewAt: later, reps: 1, updatedAt: later });
+    await other.db.reviewLogs.add(
+      makeReviewLog(other.deps, card, { id: 'theirs', reviewedAt: later }),
+    );
+
+    await user.upload(fileInput(), await fileOf(other.repos));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '1 card was reviewed on both devices: it keeps the state of its latest review, the other device’s progress on it is replaced (all reviews are kept in the history).',
+    );
+  });
+
   it('says when the device is full and changes nothing', async () => {
     const { user, other, db } = await setup();
     await addWords(other.repos, ['谢谢']);

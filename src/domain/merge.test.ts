@@ -195,6 +195,16 @@ describe('mergeData', () => {
       expect(merged.reviewLogs.map((l) => l.id)).toEqual(['la', 'lb']);
     });
 
+    it('counts the card as reviewed on both sides (its older state is discarded)', () => {
+      const a = data({ ...base(), cards: [onA], reviewLogs: [logA] });
+      const b = data({ ...base(), cards: [onB], reviewLogs: [logB] });
+      expect(mergeBoth(a, b).diagnostics.cardsReviewedOnBoth).toBe(1);
+      // Reviewed on one side only (the other has the same logs or fewer): nothing is discarded.
+      const ahead = data({ ...base(), cards: [onB], reviewLogs: [logA, logB] });
+      expect(mergeBoth(a, ahead).diagnostics.cardsReviewedOnBoth).toBe(0);
+      expect(mergeBoth(base(), a).diagnostics.cardsReviewedOnBoth).toBe(0);
+    });
+
     it('prefers more reviews on the same lastReviewAt, and takes the latest updatedAt', () => {
       const more = { ...reviewed(c, T0 + 100, 2), updatedAt: T0 + 100 };
       const touched = { ...onA, updatedAt: T0 + 500 };

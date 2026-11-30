@@ -76,6 +76,11 @@ function warningsOf(preview: MergePreview): string[] {
       `${plural(d.duplicateCardGroups, 'card')} ${d.duplicateCardGroups === 1 ? 'exists' : 'exist'} on both devices as separate copies: the most recently reviewed copy is kept; reviews of both are kept.`,
     );
   }
+  if (d.cardsReviewedOnBoth > 0) {
+    list.push(
+      `${plural(d.cardsReviewedOnBoth, 'card')} ${d.cardsReviewedOnBoth === 1 ? 'was' : 'were'} reviewed on both devices: ${d.cardsReviewedOnBoth === 1 ? 'it keeps' : 'each keeps'} the state of its latest review, the other device’s progress on it is replaced (all reviews are kept in the history).`,
+    );
+  }
   if (changes.cards.deleted > 0) {
     list.push(`${plural(changes.cards.deleted, 'card')} on this device will become inactive.`);
   }

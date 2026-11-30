@@ -172,11 +172,29 @@ export interface MergeDiagnostics {
   readonly duplicateCardGroups: number;
   /** Review logs whose id appears on both sides with different content (data corruption). */
   readonly conflictingLogs: number;
+  /**
+   * Cards (same id on both sides) reviewed on both sides since they last synced: each side has a
+   * log of the card the other lacks. The merged card keeps the state of the latest review, so the
+   * other side's progress on it is replaced (its logs are kept).
+   */
+  readonly cardsReviewedOnBoth: number;
 }
 
 export interface MergeResult {
   readonly data: SyncData;
   readonly diagnostics: MergeDiagnostics;
+}
+
+/** Cards present on both sides that each side reviewed without the other knowing. */
+function countReviewedOnBoth(a: SyncData, b: SyncData): number {
+  const reviewedOnlyIn = (side: SyncData, other: SyncData) => {
+    const otherLogs = new Set(other.reviewLogs.map((l) => l.id));
+    return new Set(side.reviewLogs.filter((l) => !otherLogs.has(l.id)).map((l) => l.cardId));
+  };
+  const onlyA = reviewedOnlyIn(a, b);
+  const onlyB = reviewedOnlyIn(b, a);
+  const inB = new Set(b.cards.map((c) => c.id));
+  return a.cards.filter((c) => inB.has(c.id) && onlyA.has(c.id) && onlyB.has(c.id)).length;
 }
 
 /** Merges two data sets. Each input must be referentially valid (validated backup or the db). */
@@ -242,7 +260,13 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
       cards: [...cards.values()].sort(byId),
       reviewLogs: [...logs.values()].sort(byId),
     },
-    diagnostics: { cascadeDeletedWords, duplicateWordGroups, duplicateCardGroups, conflictingLogs },
+    diagnostics: {
+      cascadeDeletedWords,
+      duplicateWordGroups,
+      duplicateCardGroups,
+      conflictingLogs,
+      cardsReviewedOnBoth: countReviewedOnBoth(local, incoming),
+    },
   };
 }
 

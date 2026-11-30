@@ -175,8 +175,9 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
 - Before writing, the backup goes through the same read limits, migrations and validation as Restore.
 - **Preview** (writes nothing): per table what is added, updated, restored, deleted or unchanged; new and
   conflicting review logs; words deleted by a deck cascade; duplicate words and cards found; cards that become
-  inactive; and a warning when any row has `updatedAt` more than 24 h ahead of this device's clock (it would win
-  every later merge).
+  inactive; cards reviewed on both devices since they last synced (each side has logs of the card the other lacks),
+  whose older state is replaced by the latest review; and a warning when any row has `updatedAt` more than 24 h
+  ahead of this device's clock (it would win every later merge).
 - **Apply:** one transaction. It recomputes the merge from the current data, saves a **pre-merge snapshot** of all
   data in `meta` (`preMerge`), writes only the changed rows, rebuilds `characters`, clears the review session and
   generates missing cards. `meta` itself is not merged. If the snapshot does not fit (storage quota), nothing is
