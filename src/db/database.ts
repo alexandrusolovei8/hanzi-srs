@@ -3,6 +3,7 @@ import type { Card, ReviewLog } from '../domain/card.ts';
 import type { Character } from '../domain/character.ts';
 import type { Deck } from '../domain/deck.ts';
 import type { Word } from '../domain/word.ts';
+import type { MetaRow } from './repositories/meta.ts';
 import { DB_VERSIONS, type DbVersion } from './schema.ts';
 
 export type HanziDb = Dexie & {
@@ -11,6 +12,7 @@ export type HanziDb = Dexie & {
   cards: EntityTable<Card, 'id'>;
   reviewLogs: EntityTable<ReviewLog, 'id'>;
   characters: EntityTable<Character, 'hanzi'>;
+  meta: EntityTable<MetaRow, 'key'>;
 };
 
 export const DEFAULT_DB_NAME = 'hanzi-srs';

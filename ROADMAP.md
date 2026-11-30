@@ -39,10 +39,15 @@ Legend per milestone: **Deliverable** · **Acceptance** (how it's tested) · **C
 - [x] Pinyin check & generation with pinyin-pro; two-step preview screen; dedupe; `commitImport` transaction
 - [x] `docs/import-format.md` + downloadable templates (comma and semicolon, with BOM)
 
-**Status:** done 2026-11-27 — not deployed yet (branch `feat/m2-csv-import`, unpushed). 236 tests, ~99.7% coverage on domain/db/importers.
+**Status:** done 2026-11-27 — deployed (PR #1). 236 tests, ~99.7% coverage on domain/db/importers.
 Importer chunk is lazy-loaded: 300.7 KB min / 144.5 KB gzip, of which pinyin-pro is 285.2 KB / 138.4 KB; it is in the SW precache (checked in `dist/sw.js`).
 Scope cut on purpose: no pasted-text importer, no .xlsx, no column mapping, no GBK. `pinyinSource` persistence deferred (SPEC §5).
-Pending: manual check on iPhone (Files picker, offline import in the installed app).
+Manual check on iPhone (installed Home Screen app):
+
+- Pick a CSV from the Files app (iCloud Drive, On My iPhone) — unverified
+- Import while offline — unverified
+- Download a template while offline — unverified
+- Preview table layout and touch targets — unverified
 
 **Acceptance:** valid & malformed CSV fixtures (BOM, semicolon, tab, unclosed quote, pinyin errors; invalid UTF-8 built in tests); `你好` without pinyin yields `nǐ hǎo`; re-import creates no duplicates.
 **Claude Code:** Skill — `add-importer` deferred (not worth it with one importer). Candidate: `vet-dependency`, drafted after M2 once its format is checked against the official docs.
@@ -50,11 +55,29 @@ Pending: manual check on iPhone (Files picker, offline import in the installed a
 
 ## M4 — FSRS review
 
-- [ ] Card generation (recognition + production) on word creation
-- [ ] ts-fsrs wrapper in `domain/`; due queue
-- [ ] Review session UI (recognition), ratings, ReviewLog append
+- [x] Card generation on word creation — recognition only (decision D6); production cards move to M5 with Hanzi Writer. Also runs at startup (idempotent) and after a backup restore.
+- [x] ts-fsrs wrapper in `domain/` (scheduler port + lazy ts-fsrs 6.0.0 adapter); study day with local cutoff; due queue
+- [x] Review session UI (recognition), ratings, ReviewLog append (card + log in one transaction; double tap writes one log)
+- [x] Home screen with due counts, state navigation (no router), backup export (share sheet / download) with "Last backup" reminder, restore screen with explicit confirmation, `navigator.storage.persist()` (best effort)
+- [ ] M4b: settings screen (new cards per day, day cutoff, desired retention)
+- [ ] M4b (from the code review, 2026-11-30): a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
+- [ ] M4b (from the code review, 2026-11-30): cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
+- [ ] Subagent `test-writer` + `/code-review` on the M4 branch
+- [ ] Unify repository errors with `Result`: reads used by screens (`review.load`/`peek`, `backup.deviceCounts`/`lastExportAt`, `finishSession`) still throw on IndexedDB errors; screens catch them and show an error with "Try again" (code review, 2026-11-30). Return `Result<_, RepoError>` as CLAUDE.md asks, and give `ImportScreen`'s `decks.list()` (M2, no catch yet) the same treatment.
 
-**Acceptance:** fake-clock tests (Good pushes `due` forward, Again resets); e2e: complete a session, reload, due count updated.
+**Status:** M4a done 2026-11-30 on `feat/m4-review` (not merged yet). 354 tests, ~99.8% line coverage on domain/db/importers. Review and restore are lazy chunks (review 8.6 KB, ts-fsrs FSRS-7 model 6.3 KB, loaded on first review).
+E2E deferred to M5: Playwright is added there (WebKit, iPhone viewport) and the M4 acceptance e2e ("complete a session, reload, due count updated") is written with it. Until then the same flow is covered by component tests over fake IndexedDB (resume after closing the app, leave and return mid-session, home recount).
+Manual check on iPhone (installed Home Screen app):
+
+- Review one-handed: buttons reachable, no accidental double rating — unverified
+- Resume: close the app mid-session from the app switcher, reopen — unverified
+- Export: the share sheet opens with the .json file and "Save to Files" works; if Safari refuses (gesture expired), "Save backup file" appears and works on the second tap — unverified
+- Export offline (airplane mode) — unverified
+- `navigator.storage.persist()`: check what it returns on iOS (Web Inspector: `await navigator.storage.persisted()`) — unverified
+- Restore: pick the exported file from Files, confirm, data replaced — unverified
+- "Last backup" reminder after 7 days (or by changing the device date) — unverified
+
+**Acceptance:** fake-clock tests (Good pushes `due` forward, Again resets); e2e: complete a session, reload, due count updated (moved to M5, see Status).
 **Claude Code:** Subagent `test-writer` + `/code-review` — separating author from reviewer.
 **SE concept:** Functional core / imperative shell; deterministic tests via dependency injection (clock).
 
@@ -63,8 +86,9 @@ Pending: manual check on iPhone (Files picker, offline import in the installed a
 - [ ] Hanzi Writer adapter; self-hosted stroke data with SW runtime cache
 - [ ] Production cards (meaning → write hanzi) with mistake-based rating suggestion
 - [ ] Free practice mode per character
+- [ ] Add Playwright (`npm run e2e`, WebKit + iPhone viewport) and the M4 review e2e: complete a session, reload, due count updated
 
-**Acceptance:** Playwright e2e in WebKit with iPhone viewport; works in airplane mode after first load.
+**Acceptance:** Playwright e2e in WebKit with iPhone viewport (including the M4 review flow); works in airplane mode after first load.
 **Claude Code:** MCP (Playwright server) — Claude drives the real app, takes screenshots, verifies touch UI.
 **SE concept:** Adapter pattern for third-party libraries; offline-first caching strategies (precache vs runtime cache).
 

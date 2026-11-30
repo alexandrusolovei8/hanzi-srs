@@ -2,9 +2,10 @@ import type { Card } from '../../domain/card.ts';
 import { isDeleted, touch, type EntityDeps } from '../../domain/entity.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
 import type { HanziDb } from '../database.ts';
+import { generateMissingCards } from './cardGeneration.ts';
 import type { RepoError } from './errors.ts';
 
-/** Card persistence. Card creation/scheduling logic arrives with the FSRS wrapper in M4. */
+/** Card persistence. Scheduling lives in domain/scheduler.ts; rating writes go through ReviewRepository. */
 export function createCardRepository(db: HanziDb, deps: EntityDeps) {
   return {
     async addMany(cards: readonly Card[]): Promise<void> {
@@ -19,6 +20,19 @@ export function createCardRepository(db: HanziDb, deps: EntityDeps) {
     async listByWord(wordId: string): Promise<Card[]> {
       const cards = await db.cards.where('wordId').equals(wordId).toArray();
       return cards.filter((c) => !isDeleted(c));
+    },
+
+    /**
+     * Every non-deleted card: the input of the review queue. Deleting a word soft-deletes its
+     * cards (WordRepository.softDelete), so this already excludes cards of deleted words.
+     */
+    async listActive(): Promise<Card[]> {
+      return db.cards.filter((c) => !isDeleted(c)).toArray();
+    },
+
+    /** Creates missing cards for active words (idempotent). Returns how many were created. */
+    generateMissing(): Promise<number> {
+      return generateMissingCards(db, deps);
     },
 
     /** Non-deleted cards due at or before `now`, earliest first. */

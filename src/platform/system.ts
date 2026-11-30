@@ -8,3 +8,8 @@ export const systemClock: Clock = { now: () => Date.now() };
 export const uuid: IdGenerator = () => crypto.randomUUID();
 
 export const systemDeps: EntityDeps = { clock: systemClock, newId: uuid };
+
+/** The device's IANA time zone (default for the study day until the user sets one). */
+export function systemTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}

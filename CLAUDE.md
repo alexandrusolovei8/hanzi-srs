@@ -21,7 +21,7 @@ Offline-first PWA for learning Mandarin (hanzi + pinyin) with FSRS spaced repeti
 - `npx vitest related <files>` — tests affected by given files
 - `npm run lint` (zero warnings) / `npm run format` / `npm run format:check`
 - `npm run generate-pwa-assets` — regenerate icons in `public/` from `public/icon.svg` (commit the output)
-- `npm run e2e` — Playwright (WebKit, iPhone viewport) — _not yet added (M4/M5)_
+- `npm run e2e` — Playwright (WebKit, iPhone viewport) — _not yet added (M5; the M4 review e2e is written then)_
 - `npm run build:cedict` — regenerate dictionary shards — _not yet added (M3)_
 
 CI (`.github/workflows/ci.yml`) runs `npm ci` → lint → format:check → test:coverage → build, then deploys `dist/` on push to `main`. Run the same sequence locally before committing.
@@ -41,7 +41,7 @@ CI (`.github/workflows/ci.yml`) runs `npm ci` → lint → format:check → test
 ## Architecture
 
 ```
-features/* (React UI)  ──useLiveQuery──►  db/ (Dexie repositories, migrations, backup)
+features/* (React UI)  ──repos (reload after writes)──►  db/ (Dexie repositories, migrations, backup)
         │                                     ▲
         └──────────► domain/ (pure TS) ◄──────┘
 importers/csv ──► importers/preview (+ enrich/pinyin-pro) ──► db repos.imports.commit
@@ -49,7 +49,7 @@ Service worker: precache app shell; runtime-cache dictionary shards + Hanzi Writ
 ```
 
 - `src/domain/` — pure TypeScript: types, FSRS scheduling wrapper, card generation, stats. **No React, no Dexie, no `Date.now()`** — inject a `Clock` / `IdGenerator` (`EntityDeps`). Test fakes in `domain/test-utils/` (`fakeDeps`, `makeCard`, `makeReviewLog`).
-- `src/platform/` — real implementations of domain ports (`systemClock`, `uuid`, `systemDeps`). The only place allowed to read the wall clock or generate UUIDs.
+- `src/platform/` — real implementations of domain ports (`systemClock`, `uuid`, `systemDeps`) and browser APIs behind injectable functions (`share.ts`: share sheet / download; `storage.ts`: `persist()`). The only place allowed to read the wall clock or generate UUIDs.
 - `src/db/` — the only module that touches IndexedDB.
   - `schema.ts`: `DB_VERSIONS` is append-only — never edit a shipped version; add a new one (with `upgrade` if rows change) + a migration test.
   - `repositories/`: return `Result<_, RepoError>`, hide soft-deleted rows, wrap multi-table writes in transactions. Word dedupe (deck + hanzi) lives here, restoring soft-deleted words.
@@ -58,8 +58,8 @@ Service worker: precache app shell; runtime-cache dictionary shards + Hanzi Writ
 - FSRS fields follow `ts-fsrs` 6.x / FSRS-7 names (see SPEC §5 "FSRS alignment"); dates stay epoch ms.
 - `src/importers/` — each importer is an independent module implementing `Importer` and registered in `importers/index.ts` (only `csv` for now). Input is untrusted: strict UTF-8 (`decode.ts`), size/row limits, `Result` errors with user-facing text in `messages.ts`. `preview.ts` is pure; pinyin-pro sits behind the `PinyinTool` port. Format: `docs/import-format.md`; templates in `public/templates/` (tested by `templates.test.ts`). CSV fixtures in `__fixtures__/` keep exact bytes (`-text` in `.gitattributes`, Prettier-ignored).
 - `src/dictionary/` — lazy CC-CEDICT shard lookup.
-- `src/features/<name>/` — UI per feature (import, review, writing, stats, decks, settings). Screens take repositories as props (tests pass `setupRepos().repos`); `src/services.ts` is the composition root with the real ones. Heavy features are `React.lazy` chunks (import → pinyin-pro).
-- `src/ui/` — shared presentational components.
+- `src/features/<name>/` — UI per feature (home, import, review, backup; later writing, stats, settings). Screens take repositories, clock and time zone as props (tests pass `setupRepos()`); `src/services.ts` is the composition root with the real ones. `App.tsx` switches screens with a state value (no router, no `useLiveQuery`: screens reload from repositories after writing) and runs startup work (`generateMissing`, `persist()`). Heavy features are `React.lazy` chunks (import → pinyin-pro, review, restore).
+- `src/ui/` — shared presentational components (`ScreenHeader`). iPhone rules: primary buttons ≥ 56 px at the bottom, `touch-manipulation`, no `hover:` styles, `aria-live` for state changes.
 
 ## Conventions
 

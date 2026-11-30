@@ -1,48 +1,113 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import type { Clock } from './domain/clock.ts';
+import type { SchedulerFactory } from './domain/scheduler.ts';
 import type { Repositories } from './db/repositories/index.ts';
+import type { ShareFile } from './features/backup/BackupPanel.tsx';
+import { HomeScreen, type HomeTarget } from './features/home/HomeScreen.tsx';
+import { requestPersistentStorage } from './platform/storage.ts';
+import { systemClock, systemTimeZone } from './platform/system.ts';
 import { getRepositories } from './services.ts';
 
-// Lazy: the importer chunk carries pinyin-pro, which the home screen does not need.
+// Lazy chunks: the importer carries pinyin-pro, review carries the scheduler adapter; neither is
+// needed to show the home screen.
 const ImportScreen = lazy(() => import('./features/import/ImportScreen.tsx'));
+const ReviewScreen = lazy(() => import('./features/review/ReviewScreen.tsx'));
+const RestoreScreen = lazy(() => import('./features/backup/RestoreScreen.tsx'));
 
-type Screen = 'home' | 'import';
+type Screen = 'home' | HomeTarget;
+
+// Full height minus the safe-area padding on <body> (index.css), so the bottom buttons stay in
+// thumb reach without scrolling on iPhone. box-sizing is border-box, so p-4 is included.
+const SCREEN =
+  'mx-auto flex w-full flex-col p-4 min-h-[calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]';
 
 interface AppProps {
-  /** Injectable for tests; the real IndexedDB-backed repositories by default. */
-  readonly repos?: Pick<Repositories, 'decks' | 'imports'>;
+  /** Everything below is injectable for tests; real implementations by default. */
+  readonly repos?: Repositories;
+  readonly clock?: Clock;
+  readonly timeZone?: string;
+  readonly share?: ShareFile;
+  readonly schedulerFactory?: SchedulerFactory;
+  readonly persistStorage?: () => Promise<boolean>;
 }
 
-export function App({ repos }: AppProps) {
-  const [screen, setScreen] = useState<Screen>('home');
+/**
+ * Startup work before the home screen computes what is due: create cards for words that have
+ * none (idempotent; covers data from before M4 and any interrupted import) and ask for persistent
+ * storage (best effort, not awaited).
+ */
+async function startUp(repos: Repositories, persistStorage: () => Promise<boolean>) {
+  void persistStorage();
+  try {
+    await repos.cards.generateMissing();
+  } catch {
+    // The queue still works with the cards that exist; the next start tries again.
+  }
+}
 
-  if (screen === 'import') {
+export function App({
+  repos: injectedRepos,
+  clock = systemClock,
+  timeZone: injectedTimeZone,
+  share,
+  schedulerFactory,
+  persistStorage = requestPersistentStorage,
+}: AppProps) {
+  const repos = injectedRepos ?? getRepositories();
+  const timeZone = injectedTimeZone ?? systemTimeZone();
+  const [screen, setScreen] = useState<Screen>('home');
+  const [ready, setReady] = useState(false);
+  const goHome = () => {
+    setScreen('home');
+  };
+
+  useEffect(() => {
+    let active = true;
+    void startUp(repos, persistStorage).then(() => {
+      if (active) setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [repos, persistStorage]);
+
+  if (!ready) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-3xl flex-col p-4">
-        <Suspense fallback={<p role="status">Loading importer…</p>}>
-          <ImportScreen
-            repos={repos ?? getRepositories()}
-            onClose={() => {
-              setScreen('home');
-            }}
-          />
-        </Suspense>
+      <main className={`${SCREEN} max-w-md items-center justify-center`}>
+        <p role="status">Loading…</p>
+      </main>
+    );
+  }
+
+  if (screen === 'home') {
+    return (
+      <main className={`${SCREEN} max-w-md`}>
+        <HomeScreen
+          repos={repos}
+          clock={clock}
+          timeZone={timeZone}
+          onNavigate={setScreen}
+          share={share}
+        />
       </main>
     );
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-4 text-center">
-      <h1 className="text-3xl font-bold">Hanzi SRS</h1>
-      <p className="text-lg text-neutral-600 dark:text-neutral-300">汉字 · spaced repetition</p>
-      <button
-        type="button"
-        onClick={() => {
-          setScreen('import');
-        }}
-        className="min-h-11 rounded-lg bg-red-700 px-6 font-semibold text-white"
-      >
-        Import words
-      </button>
+    <main className={`${SCREEN} ${screen === 'import' ? 'max-w-3xl' : 'max-w-md'}`}>
+      <Suspense fallback={<p role="status">Loading…</p>}>
+        {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
+        {screen === 'restore' && <RestoreScreen backup={repos.backup} onClose={goHome} />}
+        {screen === 'review' && (
+          <ReviewScreen
+            review={repos.review}
+            clock={clock}
+            timeZone={timeZone}
+            onHome={goHome}
+            schedulerFactory={schedulerFactory}
+          />
+        )}
+      </Suspense>
     </main>
   );
 }

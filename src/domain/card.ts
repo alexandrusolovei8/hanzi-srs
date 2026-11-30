@@ -1,8 +1,8 @@
-// Card and review-log types aligned with ts-fsrs 6.0.1 (FSRS-7 DefaultScheduler), checked against its
-// type definitions without installing it. Differences on purpose: dates are epoch ms (not Date),
-// `lastReviewAt` is optional (not null), and `scheduleStatus` is not stored (derived from `state`).
-// The ts-fsrs adapter (M4) converts between both shapes. See SPEC.md §5 "FSRS alignment".
-import type { EntityBase } from './entity.ts';
+// Card and review-log types aligned with ts-fsrs 6.0.0 (FSRS-7 DefaultScheduler; the public types are
+// identical in 6.0.1). Differences on purpose: dates are epoch ms (not Date), `lastReviewAt` is
+// optional (not null), and `scheduleStatus` is not stored (derived from `state`).
+// `fsrs/tsFsrsScheduler.ts` converts between both shapes. See SPEC.md §5 "FSRS alignment".
+import { newEntityBase, type EntityBase, type EntityDeps } from './entity.ts';
 
 export type CardKind = 'recognition' | 'production';
 export const CARD_KINDS: readonly CardKind[] = ['recognition', 'production'];
@@ -57,4 +57,23 @@ export function isGrade(value: unknown): value is Grade {
 
 export function isCardKind(value: unknown): value is CardKind {
   return value === 'recognition' || value === 'production';
+}
+
+/** A brand-new card for a word: FSRS "New" state, due immediately (subject to the daily new limit). */
+export function createCard(deps: EntityDeps, wordId: string, kind: CardKind): Card {
+  const base = newEntityBase(deps);
+  return {
+    ...base,
+    wordId,
+    kind,
+    dueAt: base.createdAt,
+    stability: 0,
+    stabilityFast: 0,
+    difficulty: 0,
+    scheduledDays: 0,
+    learningStep: 0,
+    reps: 0,
+    lapses: 0,
+    state: CardState.New,
+  };
 }
