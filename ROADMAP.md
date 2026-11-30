@@ -140,7 +140,17 @@ Deferred:
 
 ## Merge import
 
-- [ ] Import a backup by merging it with the existing data (by `id` / `updatedAt`) instead of replacing everything (SPEC §5 "Backup format")
+Branch `feat/merge-import`. Rules decided 2026-11-30 (SPEC §5 "Merge").
+
+- [ ] Merge rules written down (SPEC §5)
+- [ ] Pure merge in `domain/merge.ts` (join by id + normalization) with conflict tests: word edited on both
+      devices, edited and deleted, card reviewed on both, repeated ReviewLog, duplicate words and cards, deck cascade
+- [ ] Log consumers group by word + kind (`cardGroupKey`): new-card count, sibling rule, session summary
+- [ ] Property tests (fast-check, after `/vet-dependency`): idempotent, commutative, associative — with two/three
+      simulated devices from a common ancestor and with independent random valid states
+- [ ] `mergeBackup` / `previewMerge` over IndexedDB: same limits and validation as Restore, one transaction,
+      pre-merge snapshot (quota failure applies nothing), undo with a count of the reviews it discards
+- [ ] "Merge backup" screen next to Restore, with preview, confirmation and undo
 
 **Acceptance:** merge tests over fake IndexedDB (new, newer, older and soft-deleted rows; `ReviewLog` stays append-only); one transaction, all-or-nothing.
 
