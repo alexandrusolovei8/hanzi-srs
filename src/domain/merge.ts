@@ -1,0 +1,313 @@
+// Merging two copies of the user data (e.g. this device and a backup from another device) without
+// a server. Pure and clock-free: the result depends only on the two inputs, so merging is
+// idempotent, commutative and associative (see SPEC §5 "Merge" and the property tests).
+//
+// Phase 1 joins every id with a total order per entity (a "max", so a semilattice).
+// Phase 2 normalizes the joined data: deck cascade, duplicate words, derived card activity. Every
+// value phase 2 writes is a function of fields phase 1 compares, so normalizing never changes the
+// outcome of a later join.
+import type { Card, ReviewLog } from './card.ts';
+import type { Deck } from './deck.ts';
+import { isDeleted, type EntityBase } from './entity.ts';
+import type { Word } from './word.ts';
+
+/** The user data that is merged (and backed up). Characters are derived; `meta` is device-local. */
+export interface SyncData {
+  readonly decks: readonly Deck[];
+  readonly words: readonly Word[];
+  readonly cards: readonly Card[];
+  readonly reviewLogs: readonly ReviewLog[];
+}
+
+/** JSON with object keys sorted, `undefined` properties dropped: a stable tie-breaker. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return v;
+    const entries = Object.entries(v as Record<string, unknown>).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+    return Object.fromEntries(entries);
+  });
+}
+
+type Compare<T> = (a: T, b: T) => number;
+
+const cmpNum = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
+const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const cmpBool = (a: boolean, b: boolean) => cmpNum(Number(a), Number(b));
+
+function chain<T>(...compares: Compare<T>[]): Compare<T> {
+  return (a, b) => {
+    for (const compare of compares) {
+      const c = compare(a, b);
+      if (c !== 0) return c;
+    }
+    return 0;
+  };
+}
+
+const byCanonical = <T>(a: T, b: T) => cmpStr(canonicalJson(a), canonicalJson(b));
+
+/** Decks: a deletion always wins (there is no way to bring a deck back), then the latest edit. */
+const compareDecks: Compare<Deck> = chain(
+  (a, b) => cmpBool(isDeleted(a), isDeleted(b)),
+  (a, b) => cmpNum(a.updatedAt, b.updatedAt),
+  byCanonical,
+);
+
+/** Words: the latest edit wins (deleting and restoring are edits); a deletion wins a tie. */
+const compareWords: Compare<Word> = chain(
+  (a, b) => cmpNum(a.updatedAt, b.updatedAt),
+  (a, b) => cmpBool(isDeleted(a), isDeleted(b)),
+  byCanonical,
+);
+
+/** The fields of a card the FSRS order looks at: everything but `updatedAt` and `deletedAt`. */
+function schedulingPart(card: Card): Omit<Card, 'updatedAt' | 'deletedAt'> {
+  const { updatedAt, deletedAt, ...rest } = card;
+  return rest;
+}
+
+/** Cards: the latest review wins (never reviewed = −∞). `updatedAt`/`deletedAt` play no part. */
+const compareCardsFsrs: Compare<Card> = chain(
+  (a, b) => cmpNum(a.lastReviewAt ?? -Infinity, b.lastReviewAt ?? -Infinity),
+  (a, b) => cmpNum(a.reps, b.reps),
+  (a, b) => cmpNum(a.lapses, b.lapses),
+  (a, b) => byCanonical(schedulingPart(a), schedulingPart(b)),
+);
+
+const compareLogs: Compare<ReviewLog> = byCanonical;
+
+/** Removes `deletedAt` (if any) without touching anything else. */
+function active<T extends EntityBase>(row: T): T {
+  if (row.deletedAt === undefined) return row;
+  const { deletedAt, ...rest } = row;
+  return rest as T;
+}
+
+/** Marks a row deleted by normalization: `deletedAt = updatedAt`, so a later merge derives the same. */
+function derivedDeleted<T extends EntityBase>(row: T): T {
+  return row.deletedAt === undefined ? { ...row, deletedAt: row.updatedAt } : row;
+}
+
+function joinById<T extends EntityBase>(
+  local: readonly T[],
+  incoming: readonly T[],
+  pick: (a: T, b: T) => T,
+): Map<string, T> {
+  const out = new Map<string, T>();
+  for (const row of [...local, ...incoming]) {
+    const seen = out.get(row.id);
+    out.set(row.id, seen === undefined ? row : pick(seen, row));
+  }
+  return out;
+}
+
+const maxBy =
+  <T>(compare: Compare<T>) =>
+  (a: T, b: T): T =>
+    compare(a, b) >= 0 ? a : b;
+
+function joinCards(a: Card, b: Card): Card {
+  const winner = maxBy(compareCardsFsrs)(a, b);
+  // Product of two semilattices: FSRS part by the order above, updatedAt by max, createdAt by min.
+  return {
+    ...active(winner),
+    createdAt: Math.min(a.createdAt, b.createdAt),
+    updatedAt: Math.max(a.updatedAt, b.updatedAt),
+  };
+}
+
+/** Key of the cards that count as "the same card": one card per word and kind. */
+export function cardGroupKey(card: Pick<Card, 'wordId' | 'kind'>): string {
+  return `${card.wordId}\u0000${card.kind}`;
+}
+
+const wordGroupKey = (w: Word) => `${w.deckId}\u0000${w.hanzi}`;
+
+export interface MergeDiagnostics {
+  /** Words active after the join that a deleted deck deletes. */
+  readonly cascadeDeletedWords: number;
+  /** Groups of different words with the same deck + hanzi. */
+  readonly duplicateWordGroups: number;
+  /** Groups of different cards for the same word + kind. */
+  readonly duplicateCardGroups: number;
+  /** Review logs whose id appears on both sides with different content (data corruption). */
+  readonly conflictingLogs: number;
+}
+
+export interface MergeResult {
+  readonly data: SyncData;
+  readonly diagnostics: MergeDiagnostics;
+}
+
+function groupBy<T>(rows: Iterable<T>, key: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = groups.get(k);
+    if (list) list.push(row);
+    else groups.set(k, [row]);
+  }
+  return groups;
+}
+
+const byId = <T extends EntityBase>(a: T, b: T) => cmpStr(a.id, b.id);
+
+/** Merges two data sets. Each input must be referentially valid (validated backup or the db). */
+export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
+  // Phase 1: join by id.
+  const decks = joinById(local.decks, incoming.decks, maxBy(compareDecks));
+  const joinedWords = joinById(local.words, incoming.words, maxBy(compareWords));
+  const joinedCards = joinById(local.cards, incoming.cards, joinCards);
+  let conflictingLogs = 0;
+  const logs = joinById(local.reviewLogs, incoming.reviewLogs, (a, b) => {
+    if (a !== b && canonicalJson(a) !== canonicalJson(b)) conflictingLogs++;
+    return maxBy(compareLogs)(a, b);
+  });
+
+  // Phase 2a: deck cascade.
+  let cascadeDeletedWords = 0;
+  const words = new Map<string, Word>();
+  for (const word of joinedWords.values()) {
+    const deck = decks.get(word.deckId);
+    if (!isDeleted(word) && deck !== undefined && isDeleted(deck)) {
+      cascadeDeletedWords++;
+      words.set(word.id, derivedDeleted(word));
+    } else {
+      words.set(word.id, word);
+    }
+  }
+
+  // Phase 2b: duplicate words. Winner: greatest (updatedAt, id), whatever its deletion state.
+  let duplicateWordGroups = 0;
+  for (const group of groupBy(words.values(), wordGroupKey).values()) {
+    if (group.length < 2) continue;
+    const winner = group.reduce(
+      maxBy<Word>(chain((a, b) => cmpNum(a.updatedAt, b.updatedAt), byId)),
+    );
+    if (group.filter((w) => !isDeleted(w)).length > 1) duplicateWordGroups++;
+    for (const word of group) {
+      if (word !== winner) words.set(word.id, derivedDeleted(word));
+    }
+  }
+
+  // Phase 2c: card activity is derived from its word and its group.
+  // A duplicate is "found" when two of its cards are active on some side; a loser that both sides
+  // already store as deleted (from an earlier merge) is not reported again.
+  const activeOnASide = new Set(
+    [...local.cards, ...incoming.cards].filter((c) => !isDeleted(c)).map((c) => c.id),
+  );
+  let duplicateCardGroups = 0;
+  const cards = new Map<string, Card>();
+  for (const group of groupBy(joinedCards.values(), cardGroupKey).values()) {
+    const winner = group.reduce(maxBy<Card>(chain(compareCardsFsrs, byId)));
+    if (group.filter((c) => activeOnASide.has(c.id)).length > 1) duplicateCardGroups++;
+    for (const card of group) {
+      const word = words.get(card.wordId);
+      const isActive = card === winner && word !== undefined && !isDeleted(word);
+      cards.set(card.id, isActive ? active(card) : derivedDeleted(active(card)));
+    }
+  }
+
+  return {
+    data: {
+      decks: [...decks.values()].sort(byId),
+      words: [...words.values()].sort(byId),
+      cards: [...cards.values()].sort(byId),
+      reviewLogs: [...logs.values()].sort(byId),
+    },
+    diagnostics: { cascadeDeletedWords, duplicateWordGroups, duplicateCardGroups, conflictingLogs },
+  };
+}
+
+export interface TableChanges {
+  /** New ids. */
+  readonly added: number;
+  /** Active before and after, with different content. */
+  readonly updated: number;
+  /** Deleted before, active after. */
+  readonly restored: number;
+  /** Active before, deleted after. */
+  readonly deleted: number;
+  readonly unchanged: number;
+}
+
+export interface MergePlan {
+  readonly merged: SyncData;
+  /** Rows to write: new or different from `local`. */
+  readonly writes: SyncData;
+  readonly changes: {
+    readonly decks: TableChanges;
+    readonly words: TableChanges;
+    readonly cards: TableChanges;
+    /** New review logs (logs are never changed). */
+    readonly reviewLogsAdded: number;
+  };
+  readonly diagnostics: MergeDiagnostics;
+}
+
+function diffTable<T extends EntityBase>(
+  local: readonly T[],
+  merged: readonly T[],
+): { changes: TableChanges; writes: T[] } {
+  const before = new Map(local.map((r) => [r.id, r]));
+  const counts = { added: 0, updated: 0, restored: 0, deleted: 0, unchanged: 0 };
+  const writes: T[] = [];
+  for (const row of merged) {
+    const old = before.get(row.id);
+    if (old === undefined) {
+      counts.added++;
+      writes.push(row);
+      continue;
+    }
+    if (old === row || canonicalJson(old) === canonicalJson(row)) {
+      counts.unchanged++;
+      continue;
+    }
+    writes.push(row);
+    if (isDeleted(old) && !isDeleted(row)) counts.restored++;
+    else if (!isDeleted(old) && isDeleted(row)) counts.deleted++;
+    else if (!isDeleted(row)) counts.updated++;
+    // Both deleted: a hidden row changed; written, but nothing the user would see.
+    else counts.unchanged++;
+  }
+  return { changes: counts, writes };
+}
+
+/** What merging `incoming` into `local` changes, and the rows to write. */
+export function planMerge(local: SyncData, incoming: SyncData): MergePlan {
+  const { data: merged, diagnostics } = mergeData(local, incoming);
+  const decks = diffTable(local.decks, merged.decks);
+  const words = diffTable(local.words, merged.words);
+  const cards = diffTable(local.cards, merged.cards);
+  const logs = diffTable(local.reviewLogs, merged.reviewLogs);
+  return {
+    merged,
+    writes: {
+      decks: decks.writes,
+      words: words.writes,
+      cards: cards.writes,
+      reviewLogs: logs.writes,
+    },
+    changes: {
+      decks: decks.changes,
+      words: words.changes,
+      cards: cards.changes,
+      reviewLogsAdded: logs.changes.added,
+    },
+    diagnostics,
+  };
+}
+
+/** A row more than this far ahead of the clock would win every later merge. */
+export const FUTURE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
+
+/** Rows whose `updatedAt` is more than 24 h after `now`. */
+export function countFutureRows(data: SyncData, now: number): number {
+  const limit = now + FUTURE_TOLERANCE_MS;
+  return [data.decks, data.words, data.cards, data.reviewLogs].reduce(
+    (n, rows: readonly EntityBase[]) => n + rows.filter((r) => r.updatedAt > limit).length,
+    0,
+  );
+}
