@@ -1,5 +1,5 @@
 import { isDeleted, restore, softDelete, type EntityDeps } from '../../domain/entity.ts';
-import { cardGroupWinners } from '../../domain/merge.ts';
+import { cardGroupWinners, duplicateWordWinner } from '../../domain/merge.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
 import {
   createWord,
@@ -54,7 +54,8 @@ export function createWordRepository(db: HanziDb, deps: EntityDeps) {
         const active = matches.find((w) => !isDeleted(w));
         if (active) return err({ kind: 'duplicate', existingId: active.id });
 
-        const deleted = matches.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        // The copy a merge keeps: greatest (updatedAt, id).
+        const deleted = duplicateWordWinner(matches);
         if (deleted) {
           const restored: Word = {
             ...restore(deleted, deps.clock),

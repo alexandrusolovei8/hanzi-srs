@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WordInput } from '../../domain/word.ts';
+import { mergeData } from '../../domain/merge.ts';
 import { makeCard } from '../../domain/test-utils/fixtures.ts';
 import { setupRepos, unwrap } from '../test-utils/setup.ts';
 
@@ -93,6 +94,35 @@ describe('WordRepository restore of a soft-deleted word', () => {
     const cards = await repos.cards.listByWord(word.id);
     expect(cards.map((c) => c.id)).toEqual([card.id]);
     expect(await db.words.count()).toBe(1);
+  });
+
+  it('restores the same copy a merge keeps when deleted duplicates tie on updatedAt', async () => {
+    const { db, repos, deps, input } = await withDeck();
+    const t = deps.clock.now();
+    const copy = (id: string) => ({
+      ...input,
+      id,
+      tags: [],
+      createdAt: t,
+      updatedAt: t,
+      deletedAt: t,
+    });
+    // Two deleted copies of the same deck + hanzi (e.g. after a merge), same updatedAt.
+    await db.words.bulkAdd([copy('a-word'), copy('b-word')]);
+    const deck = (await repos.decks.list())[0];
+    const merged = mergeData(
+      { decks: deck ? [deck] : [], words: await db.words.toArray(), cards: [], reviewLogs: [] },
+      { decks: [], words: [], cards: [], reviewLogs: [] },
+    );
+    // The merge keeps the greatest (updatedAt, id): b-word, the other stays a loser.
+    const kept = merged.data.words.find((w) => w.id === 'b-word');
+    expect(kept).toBeDefined();
+
+    deps.clock.advance(1_000);
+    const { word, restored } = unwrap(await repos.words.add(input));
+
+    expect(restored).toBe(true);
+    expect(word.id).toBe(kept?.id);
   });
 
   it('restores one card per kind: a duplicate deactivated by a merge stays inactive', async () => {

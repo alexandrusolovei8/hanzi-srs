@@ -150,6 +150,23 @@ function groupBy<T>(rows: Iterable<T>, key: (row: T) => string): Map<string, T[]
 
 const compareCardsInGroup: Compare<Card> = chain(compareCardsFsrs, byId);
 
+const compareDuplicateWords: Compare<Word> = chain(
+  (a, b) => cmpNum(a.updatedAt, b.updatedAt),
+  byId,
+);
+
+/**
+ * The copy that survives among words with the same deck + hanzi: greatest (updatedAt, id),
+ * whatever its deletion state. Restoring a deleted word uses the same choice (words.add), so the
+ * restored copy is the one a merge keeps. Undefined for an empty group.
+ */
+export function duplicateWordWinner<T extends Word>(group: readonly T[]): T | undefined {
+  return group.reduce<T | undefined>(
+    (best, word) => (best === undefined || compareDuplicateWords(word, best) > 0 ? word : best),
+    undefined,
+  );
+}
+
 /**
  * Ids of the cards that may be active: the winner of each word + kind group (latest review, then
  * reps, lapses, scheduling fields, id). The merge and the restore of a word use the same choice,
@@ -249,9 +266,8 @@ export function mergeData(local: SyncData, incoming: SyncData): MergeResult {
   let duplicateWordGroups = 0;
   for (const group of groupBy(words.values(), wordGroupKey).values()) {
     if (group.length < 2) continue;
-    const winner = group.reduce(
-      maxBy<Word>(chain((a, b) => cmpNum(a.updatedAt, b.updatedAt), byId)),
-    );
+    const winner = duplicateWordWinner(group);
+    if (winner === undefined) continue;
     if (group.filter((w) => !isDeleted(w)).length > 1) duplicateWordGroups++;
     for (const word of group) {
       if (word === winner) continue;
