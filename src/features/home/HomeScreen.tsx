@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { Clock } from '../../domain/clock.ts';
+import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
 
-export type HomeTarget = 'review' | 'import' | 'restore';
+export type HomeTarget = 'review' | 'practice' | 'import' | 'restore';
 
 interface Props {
-  readonly repos: Pick<Repositories, 'review' | 'backup'>;
+  readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
   readonly clock: Clock;
   readonly timeZone: string;
   readonly onNavigate: (target: HomeTarget) => void;
@@ -19,24 +20,33 @@ function dueText({ queue }: ReviewOverview): string {
   return queue.waitUntil === undefined ? 'Nothing due right now' : 'Learning cards due later today';
 }
 
+/** What the home screen reads on every refresh. */
+interface HomeData {
+  readonly overview: ReviewOverview;
+  readonly decks: readonly Deck[];
+}
+
 /**
- * Start screen: what is due, the way into review and import, and the backup panel. The due counts
+ * Start screen: the topic (one deck or all), what is due, the way into review and import, and
+ * the backup panel. The due counts
  * are recomputed every time the screen is shown (it remounts on navigation) and when the app comes
  * back to the foreground (an installed PWA can stay open across the day cutoff).
  */
 export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props) {
-  const [overview, setOverview] = useState<ReviewOverview>();
+  const topicId = useId();
+  const [data, setData] = useState<HomeData>();
   const [failed, setFailed] = useState(false);
-  /** Bumped by "Try again" to run the effect again. */
+  const [topicError, setTopicError] = useState(false);
+  /** Bumped by "Try again" and by a topic change to run the effect again. */
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      repos.review.peek(timeZone).then(
-        (next) => {
+      Promise.all([repos.review.peek(timeZone), repos.decks.list()]).then(
+        ([overview, decks]) => {
           if (!active) return;
-          setOverview(next);
+          setData({ overview, decks });
           setFailed(false);
         },
         () => {
@@ -55,7 +65,20 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
     };
   }, [repos, timeZone, attempt]);
 
+  const overview = data?.overview;
   const counts = overview?.queue.counts;
+
+  async function changeTopic(deckId: string) {
+    setTopicError(false);
+    try {
+      // A deck deleted meanwhile is refused (not-found); the refresh below then shows "All decks".
+      const result = await repos.topic.set(deckId === '' ? undefined : deckId);
+      if (!result.ok && result.error.kind !== 'not-found') setTopicError(true);
+    } catch {
+      setTopicError(true);
+    }
+    setAttempt((n) => n + 1);
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-6">
@@ -63,6 +86,33 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
         <h1 className="text-3xl font-bold">Hanzi SRS</h1>
         <p className="text-lg text-neutral-600 dark:text-neutral-300">汉字 · spaced repetition</p>
       </header>
+
+      {data && data.decks.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={topicId} className="font-medium">
+            Topic
+          </label>
+          {/* text-base (16 px): iOS Safari zooms into smaller form controls on focus. */}
+          <select
+            id={topicId}
+            value={data.overview.topic?.id ?? ''}
+            onChange={(e) => void changeTopic(e.target.value)}
+            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 bg-transparent px-3 text-base"
+          >
+            <option value="">All decks</option>
+            {data.decks.map((deck) => (
+              <option key={deck.id} value={deck.id}>
+                {deck.name}
+              </option>
+            ))}
+          </select>
+          {topicError && (
+            <p role="alert" className="text-red-700 dark:text-red-400">
+              The topic could not be saved on this device. Try again.
+            </p>
+          )}
+        </div>
+      )}
 
       <section aria-labelledby="due-title" className="flex flex-col gap-3 text-center">
         <h2 id="due-title" className="sr-only">
@@ -106,6 +156,15 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 text-lg font-semibold text-white"
         >
           {overview?.sessionInProgress ? 'Continue review' : 'Start review'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('practice');
+          }}
+          className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
+        >
+          Free practice
         </button>
         <button
           type="button"

@@ -98,6 +98,18 @@ describe('App navigation', () => {
     expect(await home()).toBeInTheDocument();
   });
 
+  it('opens free practice and returns home', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Free practice' }));
+    expect(await screen.findByRole('heading', { name: 'Practice' })).toBeInTheDocument();
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+    expect(await screen.findByText('1 card due')).toBeInTheDocument(); // nothing changed
+  });
+
   it('opens review and returns home', async () => {
     const { user } = renderApp(setupRepos());
     await user.click(await screen.findByRole('button', { name: 'Start review' }));
@@ -180,6 +192,26 @@ describe('App review flow', () => {
     ctx.deps.clock.advance(60 * 24 * 60 * 60_000); // the card is long due
     document.dispatchEvent(new Event('visibilitychange'));
     expect(await screen.findByText('1 card due')).toBeInTheDocument();
+  });
+
+  it('reviews only the topic chosen on the home screen', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    unwrap(
+      await ctx.repos.imports.commit({ kind: 'new', name: 'Food' }, [candidate('米')], {
+        updateChanged: false,
+      }),
+    );
+    const { user } = renderApp(ctx);
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Topic' }), 'Food');
+    expect(await screen.findByText('1 card due')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start review' }));
+    expect(await screen.findByText('Topic: Food')).toBeInTheDocument();
+    await rate(user, 'Easy');
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    expect(screen.queryByText('你好')).not.toBeInTheDocument();
   });
 
   it('records a backup export from the home screen', async () => {

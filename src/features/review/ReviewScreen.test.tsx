@@ -71,6 +71,19 @@ describe('ReviewScreen — one card', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Answer: nǐ hǎo, hello');
   });
 
+  it('shows the topic under the header only when one deck is selected', async () => {
+    const { repos, deps } = await setup();
+    const view = renderScreen(repos, deps.clock).view;
+    await showAnswer();
+    expect(screen.queryByText(/^Topic:/u)).not.toBeInTheDocument();
+    view.unmount();
+
+    const [deck] = await repos.decks.list();
+    unwrap(await repos.topic.set(deck?.id));
+    renderScreen(repos, deps.clock);
+    expect(await screen.findByText('Topic: HSK 1')).toBeInTheDocument();
+  });
+
   it('says "No meaning yet" when the word has no meaning', async () => {
     const { repos, deps } = await setup([word('好', 'hǎo', '')]);
     const { user } = renderScreen(repos, deps.clock);
