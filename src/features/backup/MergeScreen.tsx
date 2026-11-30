@@ -303,8 +303,16 @@ export default function MergeScreen({
       {state.step === 'done' && (
         <div className="flex flex-col gap-4">
           <div role="status" className="rounded-lg border-2 border-green-700 p-3">
-            <p className="font-semibold">✓ Backup merged</p>
-            <ChangeList changes={state.summary.changes} />
+            {state.summary.applied ? (
+              <>
+                <p className="font-semibold">✓ Backup merged</p>
+                <ChangeList changes={state.summary.changes} />
+              </>
+            ) : (
+              <p className="font-semibold">
+                Nothing to merge: this device already has everything in this file.
+              </p>
+            )}
             {state.summary.generatedCards > 0 && (
               <p className="mt-1 text-sm">
                 {plural(state.summary.generatedCards, 'card')} created for new words.

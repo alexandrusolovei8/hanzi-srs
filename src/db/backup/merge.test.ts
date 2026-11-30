@@ -144,6 +144,25 @@ describe('mergeBackup', () => {
     expect(await dataOf(desktop)).toEqual(merged);
   });
 
+  it('writes nothing when nothing changes: the snapshot and the session stay', async () => {
+    const { desktop, phone } = await twoDevices();
+    await addWords(phone, '再见');
+    const file = await fileOf(phone);
+    const first = unwrap(await desktop.repos.backup.merge(file));
+    const snapshot = await desktop.repos.meta.get('preMerge');
+    desktop.deps.clock.advance(HOUR);
+    await desktop.repos.review.load('UTC'); // a session after the merge
+    const session = await desktop.repos.meta.get('session');
+
+    // The same file again, by mistake.
+    const again = unwrap(await desktop.repos.backup.merge(file));
+
+    expect(await desktop.repos.meta.get('preMerge')).toEqual(snapshot);
+    expect(await desktop.repos.meta.get('session')).toEqual(session);
+    expect(first.applied).toBe(true);
+    expect(again.applied).toBe(false);
+  });
+
   it('keeps one card per word and kind when both devices generated it, logs of both kept', async () => {
     const { desktop, phone } = await twoDevices();
     // Simulates both devices updating to M5b on their own: each generates its production cards.
@@ -183,7 +202,8 @@ describe('mergeBackup', () => {
     expect(await desktop.repos.meta.get('lastExportAt')).toBe(T0);
     expect((await desktop.db.characters.toArray()).map((c) => c.hanzi)).toContain('见');
     const snapshot = await desktop.repos.meta.get('preMerge');
-    expect(snapshot?.takenAt).toBe(summary.takenAt);
+    expect(summary.applied).toBe(true);
+    expect(snapshot?.takenAt).toBe(desktop.deps.clock.now());
     expect(snapshot?.backup).toMatchObject({
       schemaVersion: BACKUP_SCHEMA_VERSION,
       words: before.words,
@@ -260,6 +280,7 @@ describe('undo merge', () => {
   it('offers the snapshot as a file while it exists', async () => {
     const { desktop, phone } = await twoDevices();
     expect(await desktop.repos.backup.preMergeFile('UTC')).toBeUndefined();
+    await addWords(phone, '再见');
     unwrap(await desktop.repos.backup.merge(await fileOf(phone)));
     const file = await desktop.repos.backup.preMergeFile('UTC');
     expect(file?.name).toBe('hanzi-srs-pre-merge-2026-11-01.json');

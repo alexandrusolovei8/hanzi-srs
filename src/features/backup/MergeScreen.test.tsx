@@ -164,6 +164,7 @@ describe('MergeScreen', () => {
       .mockResolvedValueOnce('needs-tap')
       .mockResolvedValueOnce('shared');
     const { user, other } = await setup(share);
+    await addWords(other.repos, ['谢谢']);
     await user.upload(fileInput(), await fileOf(other.repos));
     await user.click(await confirmBox());
     await user.click(screen.getByRole('button', { name: 'Merge' }));
@@ -175,6 +176,17 @@ describe('MergeScreen', () => {
     expect(share).toHaveBeenLastCalledWith(expect.any(File), { retry: true });
     const [file] = share.mock.calls[0] ?? [];
     expect(file?.name).toBe('hanzi-srs-pre-merge-2026-01-01.json');
+  });
+
+  it('says when the file brings nothing new, and offers no undo for it', async () => {
+    const { user, other } = await setup();
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(
+      await screen.findByText('Nothing to merge: this device already has everything in this file.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
   });
 
   it('closes from the done step', async () => {

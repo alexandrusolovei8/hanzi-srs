@@ -28,12 +28,21 @@ export interface MergePreview {
 }
 
 export interface MergeSummary {
+  /**
+   * False when the file changed nothing: then nothing was written at all (the snapshot of an
+   * earlier merge and the review session stay as they were).
+   */
+  readonly applied: boolean;
   readonly changes: MergePlan['changes'];
   readonly diagnostics: MergePlan['diagnostics'];
   /** Cards created for merged words that had none (e.g. words from a backup made before M5). */
   readonly generatedCards: number;
-  /** When the pre-merge snapshot was taken (= when the merge was applied). */
-  readonly takenAt: number;
+}
+
+/** Whether a plan writes anything. */
+export function planWrites(plan: MergePlan): boolean {
+  const w = plan.writes;
+  return w.decks.length + w.words.length + w.cards.length + w.reviewLogs.length > 0;
 }
 
 /** Validates the backup like Restore and computes what merging it would change. Writes nothing. */
@@ -75,8 +84,14 @@ export async function mergeBackup(
 
   try {
     return ok(
-      await db.transaction('rw', backupTables(db), async () => {
+      await db.transaction('rw', backupTables(db), async (): Promise<MergeSummary> => {
         const local = await readSyncData(db);
+        const plan = planMerge(local, incoming);
+        const summary = { changes: plan.changes, diagnostics: plan.diagnostics };
+        // Nothing to change (e.g. the same file merged twice): keep the earlier snapshot, so
+        // "Undo merge" still goes back to before the real merge, and the review session.
+        if (!planWrites(plan)) return { ...summary, applied: false, generatedCards: 0 };
+
         const takenAt = deps.clock.now();
         const backup: Backup = {
           schemaVersion: BACKUP_SCHEMA_VERSION,
@@ -86,7 +101,6 @@ export async function mergeBackup(
         const snapshot: PreMergeSnapshot = { takenAt, backup };
         await db.meta.put({ key: 'preMerge', value: snapshot });
 
-        const plan = planMerge(local, incoming);
         await db.decks.bulkPut([...plan.writes.decks]);
         await db.words.bulkPut([...plan.writes.words]);
         await db.cards.bulkPut([...plan.writes.cards]);
@@ -94,7 +108,7 @@ export async function mergeBackup(
         await rebuildCharacters(db, plan.merged.words);
         await db.meta.delete('session');
         const generatedCards = await generateMissingCards(db, deps);
-        return { changes: plan.changes, diagnostics: plan.diagnostics, generatedCards, takenAt };
+        return { ...summary, applied: true, generatedCards };
       }),
     );
   } catch (e) {
