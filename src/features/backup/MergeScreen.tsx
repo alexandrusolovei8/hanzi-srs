@@ -222,6 +222,7 @@ export default function MergeScreen({
     });
 
   const handleMerge = (
+    fileName: string,
     text: string,
     options: { withoutUndo: boolean; acceptedHiddenWords: readonly string[] },
   ) =>
@@ -229,6 +230,17 @@ export default function MergeScreen({
       const result = await backup.merge(text, options);
       if (!result.ok) {
         setError(describeBackupError(result.error));
+        // The data changed since the preview, so the merge now needs a confirmation the screen did
+        // not ask for: show the up-to-date preview with its checkboxes, never a dead end.
+        const kind = result.error.kind;
+        if (kind === 'unconfirmed-hiding' || kind === 'undo-unavailable') {
+          const preview = await backup.previewMerge(text);
+          if (preview.ok) {
+            setWithoutUndo(false);
+            setHidingAccepted(false);
+            setState({ step: 'confirm', fileName, text, preview: preview.value });
+          }
+        }
         return;
       }
       setUndoAsked(false);
@@ -396,7 +408,7 @@ export default function MergeScreen({
               busy
             }
             onClick={() =>
-              void handleMerge(state.text, {
+              void handleMerge(state.fileName, state.text, {
                 withoutUndo: !state.preview.undoAvailable,
                 // What the user confirmed with the extra checkbox (nothing if it was not shown).
                 acceptedHiddenWords: hidingAccepted ? hiddenWordIds(state.preview) : [],

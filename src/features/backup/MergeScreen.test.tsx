@@ -241,6 +241,59 @@ describe('MergeScreen', () => {
     expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();
   });
 
+  it('is never stuck when undo stops being possible after the preview', async () => {
+    const { user, other, db, deps } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    expect(
+      screen.queryByRole('checkbox', { name: /without the option to undo/u }),
+    ).not.toBeInTheDocument();
+    // Meanwhile (e.g. another tab) the local data gets a review log without its card.
+    const [card] = await db.cards.toArray();
+    if (!card) throw new Error('setup');
+    await db.reviewLogs.add(makeReviewLog(deps, { ...card, id: 'ghost' }, { id: 'orphan' }));
+
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    expect(await screen.findByText(/could not be undone/u)).toBeInTheDocument();
+    const box = await screen.findByRole('checkbox', { name: /without the option to undo/u });
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();
+  });
+
+  it('is never stuck when the merge would now hide a word the preview did not list', async () => {
+    const { user, other, repos, deps } = await setup();
+    // The same word added on both devices; this device's copy is newer, so the preview hides nothing.
+    await addWords(other.repos, ['书']);
+    deps.clock.advance(1000);
+    await addWords(repos, ['书']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    expect(
+      screen.queryByRole('checkbox', { name: /these words will become inactive/u }),
+    ).not.toBeInTheDocument();
+    // Another tab deletes this device's 书: the other copy would now be hidden.
+    const mine = (await repos.words.listByDeck((await repos.decks.list())[0]?.id ?? '')).find(
+      (w) => w.hanzi === '书',
+    );
+    deps.clock.advance(1000);
+    unwrap(await repos.words.softDelete(mine?.id ?? ''));
+
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    expect(
+      await screen.findByText(/would now hide words you have not confirmed: 书/u),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Check before merging' })).toHaveTextContent(
+      /hidden on both devices .*: 书/u,
+    );
+    await user.click(screen.getByRole('checkbox', { name: /these words will become inactive/u }));
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();
+  });
+
   it('says when the device is full and changes nothing', async () => {
     const { user, other, db } = await setup();
     await addWords(other.repos, ['谢谢']);
