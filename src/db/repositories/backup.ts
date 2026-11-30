@@ -10,6 +10,18 @@ import {
   type ImportSummary,
 } from '../backup/backup.ts';
 import type { BackupError } from '../backup/format.ts';
+import {
+  discardUndo,
+  mergeBackup,
+  preMergeBackup,
+  previewMerge,
+  undoInfo,
+  undoMerge,
+  type MergeOptions,
+  type MergePreview,
+  type MergeSummary,
+  type UndoInfo,
+} from '../backup/merge.ts';
 import type { HanziDb } from '../database.ts';
 import { createMetaRepository } from './meta.ts';
 
@@ -67,6 +79,48 @@ export function createBackupRepository(db: HanziDb, deps: EntityDeps) {
       const raw = parseBackupJson(text);
       if (!raw.ok) return raw;
       return importBackup(db, raw.value, deps);
+    },
+
+    /** What merging the file into this device's data would change; writes nothing. */
+    async previewMerge(text: string): Promise<Result<MergePreview, BackupError>> {
+      const raw = parseBackupJson(text);
+      return raw.ok ? previewMerge(db, raw.value, deps.clock) : raw;
+    },
+
+    /** Combines the file with this device's data, in one transaction (see mergeBackup). */
+    async merge(
+      text: string,
+      options: MergeOptions = {},
+    ): Promise<Result<MergeSummary, BackupError>> {
+      const raw = parseBackupJson(text);
+      if (!raw.ok) return raw;
+      return mergeBackup(db, raw.value, deps, options);
+    },
+
+    /** Present only while the pre-merge snapshot exists. */
+    undoInfo(): Promise<UndoInfo | undefined> {
+      return undoInfo(db);
+    },
+
+    /** Frees the pre-merge copy; "Undo merge" is no longer offered. */
+    discardUndo(): Promise<void> {
+      return discardUndo(db);
+    },
+
+    undoMerge(): Promise<Result<ImportSummary, BackupError>> {
+      return undoMerge(db, deps);
+    },
+
+    /** The pre-merge snapshot as a file, to keep it outside the app. */
+    async preMergeFile(timeZone: string): Promise<BackupFile | undefined> {
+      const info = await undoInfo(db);
+      const backup = await preMergeBackup(db);
+      if (!info || backup === undefined) return undefined;
+      return {
+        name: backupFileName(info.takenAt, timeZone).replace('-backup-', '-pre-merge-'),
+        json: JSON.stringify(backup),
+        exportedAt: info.takenAt,
+      };
     },
   };
 }

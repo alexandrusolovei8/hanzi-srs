@@ -123,13 +123,96 @@ Pipeline: `parse → enrich → preview → commitImport` (dedupe, one transacti
 `{ schemaVersion, exportedAt, decks, words, cards, reviewLogs }`. Import validates the schema version and runs migrations before writing.
 
 - **Import replaces all local data** in a single transaction (all-or-nothing: on any failure the previous data stays intact). The UI must confirm before importing.
-- **Merge** (combining a backup with existing data by `id`/`updatedAt`) is planned after M5 (ROADMAP "Merge import").
+- **Merge** combines a backup with the device data instead of replacing it (see "Merge" below).
 - `Character` rows are not exported; they are derived from Words and rebuilt after import.
 - **Export** (home screen): file `hanzi-srs-backup-YYYY-MM-DD.json` sent to the share sheet (`navigator.share` when `canShare`
   accepts files) or downloaded otherwise. `lastExportAt` is stored in the device-local `meta` table only when the file left the
   app (not on a cancelled share). Home shows "Last backup: N days ago" and warns after 7 days or if there was none.
 - **Restore** (screen behind the backup panel): file read with a 50 MB limit and strict UTF-8 → same migrate + validate as
   import → preview of the backup and of the data it deletes → explicit checkbox → one-transaction import.
+
+### Merge
+
+Sync between two devices without a server: export on one, **merge** on the other, and the other way round (merging
+in both directions leaves both devices with the same data). Restore = replace everything; Merge = combine.
+
+The merge is a pure domain function (`domain/merge.ts`) in two phases. It never reads the clock, so the result
+depends only on the two data sets: it is **idempotent**, **commutative** and **associative** (property tests).
+
+1. **Join by id.** For every id the versions from both sides are compared by a total order; the greater one wins.
+   The last tie-break is the canonical JSON of the row (sorted keys), so the result never depends on which side is
+   "local".
+   - **ReviewLog:** union by id; logs are never removed or rewritten. The same id with different content (only
+     possible with a damaged or hand-edited file) makes the file invalid: the preview and the merge reject it with
+     a clear message (`log-conflict`) and write nothing (`conflictingLogIds`, checked again inside the merge
+     transaction). The properties hold for valid data; that conflicts are always found, in both directions, is a
+     property test too.
+   - **Word:** greater `updatedAt` wins; deleting and restoring are edits (they bump `updatedAt`), so an edit on one
+     device and a delete on the other is decided by which happened later. Same `updatedAt`: the content
+     (canonical JSON without `deletedAt`) decides, and the deleted version wins only between versions with the
+     same content. (Deciding by deletion first is not associative: a duplicate deleted in phase 2 keeps its
+     `updatedAt` and would then beat a concurrent edit it never saw — found by the property tests.)
+   - **Deck:** **deleting always wins** (remove-wins), then greater `updatedAt`. There is no way to bring a deck back,
+     and a sticky deck deletion keeps the cascade to its words associative.
+   - **Card:** the FSRS state comes from the version with the greater `lastReviewAt` (never reviewed counts as −∞),
+     then `reps`, `lapses`, canonical JSON of the scheduling fields. `updatedAt` is the max of both versions.
+     `deletedAt` is not merged: it is derived in phase 2. When a card was reviewed on both devices, its FSRS state
+     follows the latest review only; the other device's logs are kept, so history and counts stay right.
+     Replaying the logs through the scheduler was rejected for now: different per-device parameters (M4b settings)
+     or ts-fsrs versions would give a state neither device saw, fuzz would move cards without conflicts, cards
+     without logs have no starting point, and the async scheduler cannot run inside the IndexedDB transaction.
+2. **Normalize** (a function of the joined data):
+   - A word whose deck is deleted is deleted too (cascade).
+   - **Duplicate words** (same `deckId` + `hanzi`, different ids — the same word added on both devices): the member
+     with the greatest (`updatedAt`, id) wins; the others are deleted. A loser's own edits are lost; the review logs
+     of its cards are kept.
+     **Known limitation:** the rule ignores review progress, so a newer copy that was never reviewed (e.g. the same
+     CSV imported on both devices) makes the studied copy and its progress inactive, and a newer _deleted_ copy hides
+     an active word on both devices. The preview lists both cases and asks for an extra confirmation; importing a
+     CSV on one device only avoids them.
+     **Why not choose by progress (yet):** a loser is stored with `deletedAt = updatedAt`, the same field a user
+     deletion uses. With (`updatedAt`, id) a loser can never win again, so that is harmless. With a progress-based
+     order it can (it gets reviewed on a device that has not seen the merge) and then carries a deletion the user
+     never made, which breaks associativity. Minimal counterexample (found by the property tests; w1 and w2 are
+     the same deck + hanzi): A = w1 with a review at t=2; B = w1 without cards; C = w2 with a review at t=1.
+     (A·B)·C keeps w1. In A·(B·C), B·C makes w1 the loser (stored deleted, same `updatedAt`), that version beats
+     A's active w1 on the tie, w1 then wins the group by its review but is deleted, so the word disappears. The
+     fix — storing the merge-derived deactivation in its own field (`supersededBy`) that the join ignores — needs
+     backup format v2 (ROADMAP).
+   - **Card activity is derived:** a card is active iff its word is active and it is the winner among the cards of
+     the same word and kind (greatest FSRS order, then id). Duplicate cards appear when both devices generated the
+     production card of a word on their own.
+   - Rows deleted by phase 2 get `deletedAt = updatedAt` and keep their `updatedAt`, so a later merge derives the
+     same value. Known limit: a word whose `hanzi` is edited can leave its duplicate group (no UI edits hanzi yet).
+
+- **Inactive duplicate cards keep their logs.** Anything that aggregates logs must group them by the card's word
+  and kind, not by `cardId`, looking up cards including inactive ones (`cardGroupKey` in `domain/card.ts`): the new
+  card count of the day, the sibling rule, the session summary and future statistics (e.g. weak words).
+- Before writing, the backup goes through the same read limits, migrations and validation as Restore.
+- **Preview** (writes nothing): per table what is added, updated, restored, deleted or unchanged; new review logs; words deleted by a deck cascade; duplicate words and cards found; cards that become
+  inactive; cards reviewed on both devices since they last synced (each side has logs of the card the other lacks),
+  whose older state is replaced by the latest review; words that would disappear because of a duplicate — studied
+  words a newer copy deactivates, and active words a newer deleted copy hides (count and up to 10 hanzi; merging
+  then needs an extra confirmation); and a warning when any row has `updatedAt` more than 24 h ahead of this
+  device's clock (it would win every later merge).
+- **Apply:** one transaction. It recomputes the merge from the current data, saves a **pre-merge snapshot** of all
+  data in `meta` (`preMerge`), writes only the changed rows, rebuilds `characters`, clears the review session and
+  generates missing cards. `meta` itself is not merged. If the snapshot does not fit (storage quota), nothing is
+  applied and the user is told. A merge that changes nothing (e.g. the same file twice) writes nothing at all: the
+  snapshot of the earlier merge and the review session stay.
+- The merge receives what the user accepted in the preview (ids of the words it makes inactive or hides). If the
+  recomputed merge would hide any other word (the data changed in between, e.g. in another tab), it fails with
+  `unconfirmed-hiding` and writes nothing.
+- The snapshot must pass the same `validateBackup` as any backup, or undo could not restore it. If the device data
+  fails it (e.g. damage left by an older bug), the preview says "Undo merge" will not be available and merging needs
+  a second, explicit confirmation; such a merge drops any older snapshot.
+- **Undo merge** replaces all data with the snapshot. It is offered only while the snapshot exists, and first says
+  what would be lost: everything changed on this device since the merge — reviews, words, cards and decks added or
+  changed — found by comparing the current data with a fingerprint of the data right after the merge (`updatedAt`
+  per id, ids of review logs), not by dates, so reviews merged in from a device whose clock runs ahead do not count.
+  Only the latest snapshot is kept; it can be saved as a file or discarded ("Discard undo copy") to free its
+  storage. It does not expire on its own. The snapshot lives in the app storage, so if iOS evicts it, it
+  is gone too — the merged file and exported backups still exist outside the app.
 
 ## 6. Dictionary _(future version)_
 

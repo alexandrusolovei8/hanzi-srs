@@ -11,6 +11,7 @@ interface Props {
   readonly clock: Clock;
   readonly timeZone: string;
   readonly onRestore: () => void;
+  readonly onMerge: () => void;
   /** Injectable for tests; the share sheet with a download fallback by default. */
   readonly share?: ShareFile | undefined;
 }
@@ -23,13 +24,14 @@ const OUTCOME_MESSAGES: Record<Exclude<ShareOutcome, 'needs-tap'>, string> = {
 
 /**
  * Export button + "Last backup" reminder (iOS can evict PWA storage, so this stays on the home
- * screen) + the way to the restore screen.
+ * screen) + the ways to the restore (replace) and merge (combine) screens.
  */
 export function BackupPanel({
   backup,
   clock,
   timeZone,
   onRestore,
+  onMerge,
   share = shareOrDownload,
 }: Props) {
   const [lastExportAt, setLastExportAt] = useState<{ value: number | undefined }>();
@@ -155,13 +157,33 @@ export function BackupPanel({
       <p role="status" aria-live="polite" className="text-sm empty:hidden">
         {message}
       </p>
-      <button
-        type="button"
-        onClick={onRestore}
-        className="min-h-11 touch-manipulation self-start rounded-lg underline"
-      >
-        Restore from a backup file…
-      </button>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onRestore}
+          aria-describedby="backup-restore-help"
+          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium"
+        >
+          Restore backup…
+        </button>
+        <button
+          type="button"
+          onClick={onMerge}
+          aria-describedby="backup-merge-help"
+          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium"
+        >
+          Merge backup…
+        </button>
+        <p id="backup-restore-help" className="text-sm text-neutral-600 dark:text-neutral-300">
+          Replaces all data on this device.
+        </p>
+        <p id="backup-merge-help" className="text-sm text-neutral-600 dark:text-neutral-300">
+          Combines a backup with this device&apos;s data.
+        </p>
+      </div>
+      <p className="text-sm text-neutral-600 dark:text-neutral-300">
+        To sync two devices, merge in both directions: export on each one and merge it on the other.
+      </p>
     </section>
   );
 }

@@ -3,6 +3,7 @@
 // the caller falls back to its default.
 import type { DaySettings } from './day.ts';
 import { validateDaySettings } from './day.ts';
+import type { DataFingerprint } from './merge.ts';
 
 export interface ReviewSession {
   /** When the current review session started; the summary counts ReviewLogs since then. */
@@ -14,12 +15,25 @@ export interface TopicSelection {
   readonly deckId: string;
 }
 
+/**
+ * All data as it was just before the last merge (SPEC §5 "Merge"), for "Undo merge". `backup` is a
+ * backup object at the format of that moment; it is validated again before it is restored.
+ */
+export interface PreMergeSnapshot {
+  /** When the merge was applied (epoch ms). */
+  readonly takenAt: number;
+  readonly backup: unknown;
+  /** The data right after the merge, to tell what undoing it would discard. */
+  readonly after: DataFingerprint;
+}
+
 export interface MetaValues {
   readonly daySettings: DaySettings;
   readonly session: ReviewSession;
   /** When the user last exported a backup (epoch ms). */
   readonly lastExportAt: number;
   readonly topic: TopicSelection;
+  readonly preMerge: PreMergeSnapshot;
 }
 
 export type MetaKey = keyof MetaValues;
@@ -27,6 +41,9 @@ export type MetaKey = keyof MetaValues;
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
+
+const isFingerprint = (v: unknown): boolean =>
+  isRecord(v) && ['decks', 'words', 'cards', 'reviewLogs'].every((k) => Array.isArray(v[k]));
 
 const isTimestamp = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -42,4 +59,6 @@ export const META_GUARDS: { readonly [K in MetaKey]: (value: unknown) => value i
     lastExportAt: isTimestamp,
     topic: (v): v is TopicSelection =>
       isRecord(v) && typeof v.deckId === 'string' && v.deckId !== '',
+    preMerge: (v): v is PreMergeSnapshot =>
+      isRecord(v) && isTimestamp(v.takenAt) && isRecord(v.backup) && isFingerprint(v.after),
   };

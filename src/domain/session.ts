@@ -1,4 +1,4 @@
-import { CardState, Grade, type ReviewLog } from './card.ts';
+import { CardState, Grade, logGroupKey, type CardLookup, type ReviewLog } from './card.ts';
 
 export interface SessionSummary {
   /** Ratings given in the session (a card rated twice counts twice). */
@@ -11,8 +11,14 @@ export interface SessionSummary {
   readonly totalMs: number;
 }
 
-/** Summary of a session, computed from its ReviewLogs (the session state is the log). */
-export function summarizeSession(logs: readonly ReviewLog[]): SessionSummary {
+/**
+ * Summary of a session, computed from its ReviewLogs (the session state is the log). Cards are
+ * counted per word and kind when the lookup knows them (merged duplicates count once).
+ */
+export function summarizeSession(
+  logs: readonly ReviewLog[],
+  lookup: CardLookup = new Map(),
+): SessionSummary {
   const byGrade: Record<Grade, number> = {
     [Grade.Again]: 0,
     [Grade.Hard]: 0,
@@ -24,8 +30,9 @@ export function summarizeSession(logs: readonly ReviewLog[]): SessionSummary {
   let totalMs = 0;
   for (const log of logs) {
     byGrade[log.rating]++;
-    cards.add(log.cardId);
-    if (log.fsrs.state === CardState.New) fresh.add(log.cardId);
+    const key = logGroupKey(log, lookup);
+    cards.add(key);
+    if (log.fsrs.state === CardState.New) fresh.add(key);
     totalMs += log.durationMs;
   }
   return { reviews: logs.length, cards: cards.size, newCards: fresh.size, byGrade, totalMs };

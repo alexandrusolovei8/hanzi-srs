@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
@@ -144,7 +144,11 @@ describe('HomeScreen — topic selector', () => {
       'The topic could not be saved on this device.',
     );
     expect(await screen.findByText('2 cards due')).toBeInTheDocument(); // still all decks
-    expect(await topicSelect()).toHaveValue('');
+    // The select showed the choice right away; it goes back once the failure is known.
+    const select = await topicSelect();
+    await waitFor(() => {
+      expect(select).toHaveValue('');
+    });
   });
 
   it('reports a write error returned by the repository', async () => {

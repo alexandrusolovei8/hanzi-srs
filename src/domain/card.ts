@@ -47,6 +47,27 @@ export interface ReviewLog extends EntityBase {
   readonly fsrs: FsrsCardState;
 }
 
+/** What a log consumer needs to know about the card a log belongs to. */
+export type CardRef = Pick<Card, 'wordId' | 'kind'>;
+
+/** cardId → card, including inactive cards (a merged duplicate keeps its logs). */
+export type CardLookup = ReadonlyMap<string, CardRef>;
+
+/**
+ * Key of the cards that count as "the same card": one card per word and kind. Two cards can share
+ * it after a merge (both devices generated the card); the inactive one keeps its ReviewLogs, so
+ * anything that aggregates logs groups them by this key, not by `cardId` (SPEC §5 "Merge").
+ */
+export function cardGroupKey(card: CardRef): string {
+  return `${card.wordId}\u0000${card.kind}`;
+}
+
+/** Group key of the card a log belongs to; a card missing from the lookup stands for itself. */
+export function logGroupKey(log: Pick<ReviewLog, 'cardId'>, lookup: CardLookup): string {
+  const card = lookup.get(log.cardId);
+  return card ? cardGroupKey(card) : `card\u0000${log.cardId}`;
+}
+
 export function isCardState(value: unknown): value is CardState {
   return value === 0 || value === 1 || value === 2 || value === 3;
 }

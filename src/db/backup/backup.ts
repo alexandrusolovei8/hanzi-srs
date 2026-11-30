@@ -1,7 +1,9 @@
 import { deriveCharacters } from '../../domain/character.ts';
 import type { Clock } from '../../domain/clock.ts';
 import type { EntityDeps } from '../../domain/entity.ts';
+import type { SyncData } from '../../domain/merge.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
+import type { Word } from '../../domain/word.ts';
 import type { HanziDb } from '../database.ts';
 import { generateMissingCards } from '../repositories/cardGeneration.ts';
 import {
@@ -80,7 +82,7 @@ export interface BackupPreview {
 }
 
 /** Old backups are migrated to the current format, then validated; nothing is written. */
-function prepareBackup(raw: unknown): Result<Backup, BackupError> {
+export function prepareBackup(raw: unknown): Result<Backup, BackupError> {
   const migrated = migrateBackup(raw);
   if (!migrated.ok) return migrated;
   const validated = validateBackup(migrated.value);
@@ -104,12 +106,92 @@ export function previewBackup(raw: unknown): Result<BackupPreview, BackupError> 
   });
 }
 
+/** Every table a restore, a merge or an undo writes, in one transaction. */
+export function backupTables(db: HanziDb) {
+  return [db.decks, db.words, db.cards, db.reviewLogs, db.characters, db.meta];
+}
+
+/** All user data, read inside the caller's transaction. */
+export async function readSyncData(db: HanziDb): Promise<SyncData> {
+  const [decks, words, cards, reviewLogs] = await Promise.all([
+    db.decks.toArray(),
+    db.words.toArray(),
+    db.cards.toArray(),
+    db.reviewLogs.toArray(),
+  ]);
+  return { decks, words, cards, reviewLogs };
+}
+
 /**
- * Replaces ALL local data with the backup (SPEC §5: merge is deferred until sync exists).
- * Old backups are migrated to the current format, then validated, before any write; the write is a single transaction, so on any failure
- * IndexedDB rolls back and the previous data stays intact.
- * In the same transaction it clears the active review session (it refers to the replaced data) and
- * generates missing cards. Device-local meta (day settings, last export) is kept.
+ * Rebuilds the derived `characters` table from the words, keeping the stroke-data flags already
+ * known. Must run inside a transaction over words + characters.
+ */
+export async function rebuildCharacters(db: HanziDb, words: readonly Word[]): Promise<number> {
+  const strokeFlags = new Map(
+    (await db.characters.toArray()).map((c) => [c.hanzi, c.inStrokeData]),
+  );
+  const characters = deriveCharacters(words).map((c) => ({
+    ...c,
+    inStrokeData: strokeFlags.get(c.hanzi) ?? c.inStrokeData,
+  }));
+  await db.characters.clear();
+  await db.characters.bulkAdd(characters);
+  return characters.length;
+}
+
+/**
+ * Replaces all user data with a validated backup. Must run inside a transaction over
+ * `backupTables`. Clears the review session (it refers to the replaced data) and the pre-merge
+ * snapshot (undoing a merge after a restore would bring back older data), then generates missing
+ * cards. Other device-local meta (day settings, last export, topic) is kept.
+ */
+export async function replaceAllData(
+  db: HanziDb,
+  backup: Backup,
+  deps: EntityDeps,
+): Promise<ImportSummary> {
+  await Promise.all([db.decks.clear(), db.words.clear(), db.cards.clear(), db.reviewLogs.clear()]);
+  await db.decks.bulkAdd([...backup.decks]);
+  await db.words.bulkAdd([...backup.words]);
+  await db.cards.bulkAdd([...backup.cards]);
+  await db.reviewLogs.bulkAdd([...backup.reviewLogs]);
+  const characters = await rebuildCharacters(db, backup.words);
+  await db.meta.bulkDelete(['session', 'preMerge']);
+  const generatedCards = await generateMissingCards(db, deps);
+  return {
+    decks: backup.decks.length,
+    words: backup.words.length,
+    cards: backup.cards.length,
+    reviewLogs: backup.reviewLogs.length,
+    characters,
+    generatedCards,
+  };
+}
+
+/**
+ * Whether an IndexedDB/Dexie error is (or was caused by) a full device. The quota shows up as a
+ * QuotaExceededError (DOMException or Dexie's own), as the `inner` cause of a Dexie error (e.g. an
+ * AbortError when the transaction fails to commit), possibly nested, or among the `failures` of a
+ * BulkError. Recognized by error name only, never by message text.
+ */
+export function isQuotaError(e: unknown, seen: Set<unknown> = new Set()): boolean {
+  if (typeof e !== 'object' || e === null || seen.has(e)) return false;
+  seen.add(e);
+  if ((e as { name?: unknown }).name === 'QuotaExceededError') return true;
+  const { inner, failures } = e as { inner?: unknown; failures?: unknown };
+  if (isQuotaError(inner, seen)) return true;
+  return Array.isArray(failures) && failures.some((f) => isQuotaError(f, seen));
+}
+
+export function writeError(e: unknown): BackupError {
+  if (isQuotaError(e)) return { kind: 'storage-full' };
+  return { kind: 'write-failed', message: e instanceof Error ? e.message : String(e) };
+}
+
+/**
+ * Replaces ALL local data with the backup (Restore; Merge is in merge.ts).
+ * Old backups are migrated to the current format, then validated, before any write; the write is
+ * a single transaction, so on any failure IndexedDB rolls back and the previous data stays intact.
  */
 export async function importBackup(
   db: HanziDb,
@@ -118,47 +200,11 @@ export async function importBackup(
 ): Promise<Result<ImportSummary, BackupError>> {
   const prepared = prepareBackup(raw);
   if (!prepared.ok) return prepared;
-  const backup = prepared.value;
-
   try {
     return ok(
-      await db.transaction(
-        'rw',
-        [db.decks, db.words, db.cards, db.reviewLogs, db.characters, db.meta],
-        async () => {
-          const strokeFlags = new Map(
-            (await db.characters.toArray()).map((c) => [c.hanzi, c.inStrokeData]),
-          );
-          await Promise.all([
-            db.decks.clear(),
-            db.words.clear(),
-            db.cards.clear(),
-            db.reviewLogs.clear(),
-            db.characters.clear(),
-          ]);
-          await db.decks.bulkAdd([...backup.decks]);
-          await db.words.bulkAdd([...backup.words]);
-          await db.cards.bulkAdd([...backup.cards]);
-          await db.reviewLogs.bulkAdd([...backup.reviewLogs]);
-          const characters = deriveCharacters(backup.words).map((c) => ({
-            ...c,
-            inStrokeData: strokeFlags.get(c.hanzi) ?? c.inStrokeData,
-          }));
-          await db.characters.bulkAdd(characters);
-          await db.meta.delete('session');
-          const generatedCards = await generateMissingCards(db, deps);
-          return {
-            decks: backup.decks.length,
-            words: backup.words.length,
-            cards: backup.cards.length,
-            reviewLogs: backup.reviewLogs.length,
-            characters: characters.length,
-            generatedCards,
-          };
-        },
-      ),
+      await db.transaction('rw', backupTables(db), () => replaceAllData(db, prepared.value, deps)),
     );
   } catch (e) {
-    return err({ kind: 'write-failed', message: e instanceof Error ? e.message : String(e) });
+    return err(writeError(e));
   }
 }

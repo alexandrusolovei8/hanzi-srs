@@ -4,7 +4,7 @@ import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
 
-export type HomeTarget = 'review' | 'practice' | 'import' | 'restore';
+export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
@@ -191,6 +191,9 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           timeZone={timeZone}
           onRestore={() => {
             onNavigate('restore');
+          }}
+          onMerge={() => {
+            onNavigate('merge');
           }}
           share={share}
         />

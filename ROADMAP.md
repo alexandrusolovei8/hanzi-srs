@@ -140,7 +140,62 @@ Deferred:
 
 ## Merge import
 
-- [ ] Import a backup by merging it with the existing data (by `id` / `updatedAt`) instead of replacing everything (SPEC §5 "Backup format")
+Branch `feat/merge-import`. Rules decided 2026-11-30 (SPEC §5 "Merge").
+
+- [x] Merge rules written down (SPEC §5)
+- [x] Pure merge in `domain/merge.ts` (join by id + normalization) with conflict tests: word edited on both
+      devices, edited and deleted, card reviewed on both, repeated ReviewLog, duplicate words and cards, deck cascade
+- [x] Log consumers group by word + kind (`cardGroupKey`): new-card count, sibling rule, session summary. Free
+      practice reads no logs; the backup counts are counts of reviews, not of cards. Future statistics (weak words)
+      must use the same key (SPEC §5).
+- [x] Property tests (fast-check 4.10.2, vetted with `/vet-dependency`): idempotent, commutative, associative —
+      with three devices simulated from a common ancestor and with independent random valid states. CI: 500 cases,
+      seed 20261130 (`FC_RUNS` / `FC_SEED` override). 10,000 cases pass locally in about 20 s. Breaking the word
+      tie-break (local side wins) makes both properties fail.
+      They found two bugs, both fixed with a regression test: a derived deletion broke associativity of the word
+      merge (now content decides a same-ms tie, deletion only between equal content), and re-adding a deleted word
+      restored a duplicate card a merge had deactivated (now one card per kind, `cardGroupWinners`).
+- [x] `mergeBackup` / `previewMerge` over IndexedDB: same limits and validation as Restore, one transaction,
+      pre-merge snapshot (quota failure applies nothing), undo with a count of the reviews it discards
+- [x] "Merge backup" screen next to Restore, with preview, confirmation and undo (lazy chunk, 8.7 KB)
+
+Code review of the merge (2026-11-30): findings 3, 4, 5, 6, 7, 8, 9, 11 and 12 fixed, each with a test that
+reproduced it first. Open or deferred:
+
+- [x] Findings 1+2 — decided 2026-11-30 (option 3): the rule stays (most recently changed copy, then id); the
+      preview lists studied words a duplicate deactivates and active words a newer deleted copy hides, and asks for
+      an extra confirmation. The merge screen tells to import a CSV on one device only. Limitation and minimal
+      counterexample in SPEC §5 "Merge".
+- [ ] Future improvement (needs backup format v2): store the merge-derived deactivation of a duplicate word in its
+      own field (`Word.supersededBy?: string`, recomputed by normalization and ignored by the join, like the derived
+      `deletedAt` of cards), so `deletedAt` is only ever the user's. Then the surviving duplicate can be chosen by
+      review progress (latest review of the word, then `updatedAt`, id) while staying associative. Needs:
+      `BACKUP_SCHEMA_VERSION` 2 + migration step + validator, word readers using "active = no `deletedAt` and no
+      `supersededBy`", the property tests at 10,000 runs with three seeds, and the sabotage check.
+- [ ] Finding 10 (deferred): memory on iPhone with a backup near the 50 MB limit — the file text is kept in state
+      and parsed twice (preview and merge), and the transaction holds the local data, its snapshot and the plan.
+      Deferred because it needs measuring on a real device first (no data near that size yet, ~100k logs fit in
+      50 MB) and the merge is atomic, so a crash loses nothing. Options: parse once and keep the parsed backup,
+      drop the text after the preview, build the snapshot without an extra copy.
+- [ ] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
+      time zone.
+
+Second code review (2026-11-30, whole branch): 4 important and 4 minor findings fixed, each with a test that
+reproduced it first — the merge never hides words the user did not accept in the preview (e.g. another tab), the
+screen refreshes the preview instead of leaving the user stuck, a file whose review log conflicts with a local
+one is rejected (logs are never rewritten), the card tie-break no longer looks at `createdAt` (associativity with
+damaged copies), and restoring a word picks the same duplicate the merge keeps.
+
+**Status:** done 2026-11-30, merged into `main` (local, not pushed). 571 tests, 99.85% line coverage. The
+properties pass with 10,000 runs and three seeds; breaking the word tie-break still makes them fail. Two simulated devices merged both ways end with identical data (db test).
+Manual check on iPhone (installed Home Screen app):
+
+- Merge a file exported on the desktop; then export on the phone and merge on the desktop — unverified
+- "Save pre-merge copy" opens the share sheet; on a second tap if Safari asks for one — unverified
+- Undo merge after a few reviews: the count matches — unverified
+- Storage full on a real iPhone: merge with almost no free space and check that the "not enough free storage"
+  message appears (not a generic write error). Tests cover QuotaExceededError by name, nested in `inner` (e.g. an
+  AbortError at commit) and among BulkError `failures`; which shape Safari really sends is not known — unverified
 
 **Acceptance:** merge tests over fake IndexedDB (new, newer, older and soft-deleted rows; `ReviewLog` stays append-only); one transaction, all-or-nothing.
 

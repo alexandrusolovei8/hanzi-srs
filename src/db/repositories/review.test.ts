@@ -6,7 +6,7 @@ import { DEFAULT_QUEUE_SETTINGS } from '../../domain/queue.ts';
 import { err } from '../../domain/result.ts';
 import { DEFAULT_SCHEDULER_SETTINGS, type Scheduler } from '../../domain/scheduler.ts';
 import { fakeClock, sequentialIds } from '../../domain/test-utils/fakes.ts';
-import { makeCard } from '../../domain/test-utils/fixtures.ts';
+import { makeCard, makeReviewLog } from '../../domain/test-utils/fixtures.ts';
 import { createRepositories } from './index.ts';
 import { createTestDb } from '../test-utils/testDb.ts';
 import { unwrap } from '../test-utils/setup.ts';
@@ -462,5 +462,36 @@ describe('ReviewRepository — topic (one deck or all decks)', () => {
     expect(state.topic).toBeUndefined();
     expect(state.queue.counts.new).toBe(3);
     expect(await app.repos.meta.get('topic')).toBeUndefined();
+  });
+});
+
+describe('ReviewRepository — logs of a duplicate card deactivated by a merge', () => {
+  it('count once per word and kind for the new-card limit and the session summary', async () => {
+    const app = await appWithWords('你好', '谢谢');
+    const settings = { ...DEFAULT_QUEUE_SETTINGS, newPerDay: 2 };
+    const cards = await app.repos.cards.listActive();
+    const nihao = (await app.db.words.toArray()).find((w) => w.hanzi === '你好');
+    const mine = cards.find((c) => c.wordId === nihao?.id && c.kind === 'recognition');
+    if (!mine) throw new Error('setup');
+
+    // Both devices introduced 你好's recognition card today; the merge kept `mine` (reviewed
+    // later) and deactivated the other device's copy, whose log stays.
+    const theirs = makeCard(app.deps, mine.wordId, 'recognition', {
+      id: 'theirs',
+      deletedAt: T0,
+    });
+    await app.repos.review.load(TZ, settings); // starts the session at T0
+    app.deps.clock.advance(MINUTE);
+    const fsrs = await scheduler();
+    unwrap(await app.repos.review.rate(fsrs, mine.id, Grade.Easy, 1000));
+    await app.db.cards.add(theirs);
+    await app.db.reviewLogs.add(
+      makeReviewLog(app.deps, theirs, { id: 'their-log', reviewedAt: T0 + 30_000 }),
+    );
+
+    const state = await app.repos.review.load(TZ, settings);
+    // One new card used, one left: 谢谢's recognition card is still offered.
+    expect(state.queue.counts.new).toBe(1);
+    expect(state.summary).toMatchObject({ reviews: 2, cards: 1, newCards: 1 });
   });
 });
