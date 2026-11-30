@@ -424,6 +424,8 @@ const stateArb: fc.Arbitrary<SyncData> = fc
             reps: fc.integer({ min: 0, max: 2 }),
             last: fc.option(timeArb, { nil: undefined }),
             stability: fc.integer({ min: 0, max: 3 }),
+            // Copies of a card may disagree on createdAt (damaged or hand-edited data).
+            created: fc.integer({ min: 0, max: 2 }),
             t: timeArb,
             del: maybeDeleted,
           }),
@@ -446,9 +448,10 @@ const stateArb: fc.Arbitrary<SyncData> = fc
       updatedAt: t,
       ...(del ? { deletedAt: t } : {}),
     });
-    const cardRows: Card[] = cards.map(({ c, reps, last, stability, t, del }) => ({
+    const cardRows: Card[] = cards.map(({ c, reps, last, stability, created, t, del }) => ({
       ...c,
       ...stamp(Math.max(t, last ?? t), del),
+      createdAt: T0 - created,
       dueAt: T0 + 100,
       ...(last === undefined ? {} : { lastReviewAt: last }),
       stability,

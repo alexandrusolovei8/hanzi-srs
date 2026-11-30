@@ -75,9 +75,13 @@ const compareWords: Compare<Word> = chain(
   byCanonical,
 );
 
-/** The fields of a card the FSRS order looks at: everything but `updatedAt` and `deletedAt`. */
-function schedulingPart(card: Card): Omit<Card, 'updatedAt' | 'deletedAt'> {
-  const { updatedAt, deletedAt, ...rest } = card;
+/**
+ * The fields of a card the FSRS order looks at: everything but `createdAt`, `updatedAt` and
+ * `deletedAt`, which are joined on their own (min, max, derived). Comparing a field the join
+ * rewrites would make the order of a joined card differ from its versions' (not associative).
+ */
+function schedulingPart(card: Card): Omit<Card, 'createdAt' | 'updatedAt' | 'deletedAt'> {
+  const { createdAt, updatedAt, deletedAt, ...rest } = card;
   return rest;
 }
 

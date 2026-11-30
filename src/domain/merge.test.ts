@@ -215,6 +215,18 @@ describe('mergeData', () => {
       expect(find(merged.cards, 'c1')).toEqual({ ...more, updatedAt: T0 + 500 });
     });
 
+    it('is associative when copies of a card disagree on createdAt', () => {
+      // Same id, lastReviewAt, reps and lapses; only createdAt and the scheduling fields differ.
+      const at = (createdAt: number, stability: number) =>
+        data({
+          ...base(),
+          cards: [{ ...reviewed(c, T0 + 100, 1), createdAt: T0 + createdAt, stability }],
+        });
+      const [a, b, cc] = [at(5, 1), at(1, 2), at(3, 3)];
+      const left = mergeData(mergeData(a, b).data, cc).data;
+      expect(mergeData(a, mergeData(b, cc).data).data).toEqual(left);
+    });
+
     it('prefers a reviewed card over a never-reviewed one', () => {
       const { data: merged } = mergeBoth(base(), data({ ...base(), cards: [onA] }));
       expect(find(merged.cards, 'c1')?.reps).toBe(1);
