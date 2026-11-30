@@ -38,7 +38,7 @@ export interface ReviewScreenProps {
   /** Back to home. The session is kept: reopening the screen resumes it. */
   readonly onHome: () => void;
   /** Injectable for tests; ts-fsrs by default. */
-  readonly schedulerFactory?: SchedulerFactory;
+  readonly schedulerFactory?: SchedulerFactory | undefined;
 }
 
 function describeRateError(error: RepoError): string {

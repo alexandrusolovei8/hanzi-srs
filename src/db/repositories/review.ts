@@ -37,6 +37,11 @@ export interface ReviewState {
   readonly summary: SessionSummary;
 }
 
+export interface ReviewOverview {
+  readonly queue: ReviewQueue;
+  readonly sessionInProgress: boolean;
+}
+
 /** Thrown inside the transaction to roll it back; carries the Result error out. */
 class AbortRating extends Error {
   readonly repoError: RepoError;
@@ -63,14 +68,44 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     );
   }
 
+  const inDay = (session: ReviewSession | undefined, day: StudyDay): session is ReviewSession =>
+    session !== undefined && session.startedAt >= day.start && session.startedAt < day.end;
+
   /** The stored session if it started in the current study day; otherwise a new one from now. */
   async function currentSession(day: StudyDay, now: number): Promise<ReviewSession> {
     const stored = await meta.get('session');
-    if (stored && stored.startedAt >= day.start && stored.startedAt < day.end) return stored;
+    if (inDay(stored, day)) return stored;
     const session = { startedAt: now };
     await meta.set('session', session);
     return session;
   }
+
+  /** Queue + current item + today's logs. Must run inside a transaction over words/cards/logs. */
+  async function readQueue(now: number, day: StudyDay, settings: QueueSettings) {
+    const [words, allCards, todayLogs] = await Promise.all([
+      db.words.filter((w) => !isDeleted(w)).toArray(),
+      db.cards.filter((c) => !isDeleted(c)).toArray(),
+      db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
+    ]);
+    // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
+    // (e.g. a hand-edited backup): a card is never shown without its word.
+    const wordById = new Map(words.map((w) => [w.id, w]));
+    const cards = allCards.filter((c) => wordById.has(c.wordId));
+    const queue = buildQueue({
+      cards,
+      now,
+      day,
+      newIntroducedToday: countNewIntroduced(todayLogs, day),
+      settings,
+    });
+    const first = queue.cards[0];
+    const word = first && wordById.get(first.wordId);
+    const current = first && word ? { card: first, word } : undefined;
+    return { queue, current, todayLogs };
+  }
+
+  const sinceStart = (logs: readonly ReviewLog[], session: ReviewSession) =>
+    logs.filter((l) => l.reviewedAt >= session.startedAt);
 
   return {
     daySettings,
@@ -84,27 +119,27 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
         const now = deps.clock.now();
         const day = studyDay(now, await daySettings(defaultTimeZone));
         const session = await currentSession(day, now);
-        const [words, allCards, todayLogs] = await Promise.all([
-          db.words.filter((w) => !isDeleted(w)).toArray(),
-          db.cards.filter((c) => !isDeleted(c)).toArray(),
-          db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
-        ]);
-        // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
-        // (e.g. a hand-edited backup): a card is never shown without its word.
-        const wordById = new Map(words.map((w) => [w.id, w]));
-        const cards = allCards.filter((c) => wordById.has(c.wordId));
-        const queue = buildQueue({
-          cards,
-          now,
-          day,
-          newIntroducedToday: countNewIntroduced(todayLogs, day),
-          settings,
-        });
-        const sessionLogs = todayLogs.filter((l: ReviewLog) => l.reviewedAt >= session.startedAt);
-        const first = queue.cards[0];
-        const word = first && wordById.get(first.wordId);
-        const current = first && word ? { card: first, word } : undefined;
-        return { day, session, queue, current, summary: summarizeSession(sessionLogs) };
+        const { queue, current, todayLogs } = await readQueue(now, day, settings);
+        const summary = summarizeSession(sinceStart(todayLogs, session));
+        return { day, session, queue, current, summary };
+      });
+    },
+
+    /**
+     * What the home screen shows: the current queue and whether a session is under way (started
+     * today with at least one rating). Read-only: unlike load, it never starts a session.
+     */
+    async peek(
+      defaultTimeZone: string,
+      settings: QueueSettings = DEFAULT_QUEUE_SETTINGS,
+    ): Promise<ReviewOverview> {
+      return db.transaction('r', [db.words, db.cards, db.reviewLogs, db.meta], async () => {
+        const now = deps.clock.now();
+        const day = studyDay(now, await daySettings(defaultTimeZone));
+        const stored = await meta.get('session');
+        const { queue, todayLogs } = await readQueue(now, day, settings);
+        const inProgress = inDay(stored, day) && sinceStart(todayLogs, stored).length > 0;
+        return { queue, sessionInProgress: inProgress };
       });
     },
 

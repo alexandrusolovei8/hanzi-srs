@@ -1,21 +1,179 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
-import { setupRepos } from './db/test-utils/setup.ts';
+import type { ImportCandidate } from './domain/importCandidate.ts';
+import type { Repositories } from './db/repositories/index.ts';
+import { setupRepos, unwrap } from './db/test-utils/setup.ts';
 
-describe('App', () => {
-  it('renders the app title', () => {
-    render(<App />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Hanzi SRS' })).toBeInTheDocument();
+const candidate = (hanzi: string): ImportCandidate => ({
+  hanzi,
+  pinyin: '',
+  meaning: '',
+  tags: [],
+  provided: { pinyin: false, meaning: false, tags: false },
+});
+
+async function importWords(repos: Repositories, ...hanzi: string[]) {
+  unwrap(
+    await repos.imports.commit({ kind: 'new', name: 'HSK 1' }, hanzi.map(candidate), {
+      updateChanged: false,
+    }),
+  );
+}
+
+function renderApp(ctx: ReturnType<typeof setupRepos>) {
+  const persistStorage = vi.fn(() => Promise.resolve(true));
+  render(
+    <App
+      repos={ctx.repos}
+      clock={ctx.deps.clock}
+      timeZone="UTC"
+      persistStorage={persistStorage}
+      share={() => Promise.resolve('shared')}
+    />,
+  );
+  return { persistStorage, user: userEvent.setup() };
+}
+
+const home = () => screen.findByRole('heading', { level: 1, name: 'Hanzi SRS' });
+
+/** Reveals the current card and rates it once the buttons are enabled. */
+async function rate(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(await screen.findByRole('button', { name: 'Show answer' }));
+  const button = screen.getByRole('button', { name: label });
+  await waitFor(() => {
+    expect(button).toBeEnabled();
+  });
+  await user.click(button);
+}
+
+describe('App startup', () => {
+  it('shows the home screen with nothing due on an empty database', async () => {
+    const { persistStorage } = renderApp(setupRepos());
+    expect(await home()).toBeInTheDocument();
+    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+    expect(screen.getByText('never')).toBeInTheDocument(); // last backup
+    expect(persistStorage).toHaveBeenCalledOnce();
   });
 
+  it('creates the missing cards before computing what is due', async () => {
+    const ctx = setupRepos();
+    const deck = unwrap(await ctx.repos.decks.create('Old deck'));
+    // Words saved without cards (as before M4).
+    for (const hanzi of ['你好', '谢谢']) {
+      unwrap(
+        await ctx.repos.words.add({
+          deckId: deck.id,
+          hanzi,
+          pinyin: '',
+          meaning: '',
+          meaningSource: 'user',
+          tags: [],
+        }),
+      );
+    }
+    expect(await ctx.db.cards.count()).toBe(0);
+
+    renderApp(ctx);
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+    expect(await ctx.db.cards.count()).toBe(2);
+  });
+});
+
+describe('App navigation', () => {
   it('opens the lazily loaded import screen and returns home', async () => {
-    const user = userEvent.setup();
-    render(<App repos={setupRepos().repos} />);
-    await user.click(screen.getByRole('button', { name: 'Import words' }));
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Import words' }));
     expect(await screen.findByRole('heading', { name: 'Import words' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('heading', { name: 'Hanzi SRS' })).toBeInTheDocument();
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('opens the restore screen and returns home', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: /Restore from a backup file/u }));
+    expect(await screen.findByRole('heading', { name: 'Restore backup' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('opens review and returns home', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Nothing to review right now' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+  });
+});
+
+describe('App review flow', () => {
+  it('home recomputes what is due every time it is shown', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好', '谢谢');
+    const { user } = renderApp(ctx);
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+    expect(screen.getByText('2 new · 0 learning · 0 to review')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Start review' }));
+    await rate(user, 'Easy');
+    await screen.findByText('谢谢');
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+
+    expect(await screen.findByText('1 card due')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue review' })).toBeInTheDocument();
+  });
+
+  it('leaving review mid-session and coming back keeps the same session', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好', '谢谢');
+    const { user } = renderApp(ctx);
+
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    await rate(user, 'Easy');
+    await screen.findByText('谢谢');
+    const session = await ctx.repos.meta.get('session');
+    expect(session).toBeDefined();
+
+    ctx.deps.clock.advance(5 * 60_000);
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue review' }));
+    expect(await screen.findByText('谢谢')).toBeInTheDocument(); // same place in the queue
+    await rate(user, 'Easy');
+
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    const summary = within(screen.getByLabelText('Session summary'));
+    expect(summary.getByText('Cards').nextElementSibling).toHaveTextContent('2');
+    expect(await ctx.repos.meta.get('session')).toEqual(session);
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start review' })).toBeInTheDocument();
+    expect(await ctx.repos.meta.get('session')).toBeUndefined();
+  });
+
+  it('home recomputes when the app comes back to the foreground (e.g. the next day)', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    await rate(user, 'Easy');
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+
+    ctx.deps.clock.advance(60 * 24 * 60 * 60_000); // the card is long due
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByText('1 card due')).toBeInTheDocument();
+  });
+
+  it('records a backup export from the home screen', async () => {
+    const ctx = setupRepos();
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Export backup' }));
+    expect(await screen.findByText('Backup saved.')).toBeInTheDocument();
+    expect(screen.getByText('today')).toBeInTheDocument();
+    expect(await ctx.repos.backup.lastExportAt()).toBe(ctx.deps.clock.now());
   });
 });

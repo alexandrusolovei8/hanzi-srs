@@ -233,3 +233,28 @@ describe('ReviewRepository.load — the current item', () => {
     expect(state.current?.word.hanzi).toBe('你好');
   });
 });
+
+describe('ReviewRepository.peek — read-only overview for the home screen', () => {
+  it('returns the same queue as load without starting a session', async () => {
+    const app = await appWithWords('你好', '谢谢');
+    const overview = await app.repos.review.peek(TZ);
+    expect(overview.queue.counts).toEqual({ learning: 0, review: 0, new: 2 });
+    expect(overview.sessionInProgress).toBe(false);
+    expect(await app.repos.meta.get('session')).toBeUndefined();
+  });
+
+  it('reports a session in progress only once it has a rating today', async () => {
+    const app = await appWithWords('你好', '谢谢');
+    const state = await app.repos.review.load(TZ); // session started, no rating yet
+    expect((await app.repos.review.peek(TZ)).sessionInProgress).toBe(false);
+
+    const [card] = state.queue.cards;
+    unwrap(await app.repos.review.rate(await scheduler(), card?.id ?? '', Grade.Easy, 1000));
+    const overview = await app.repos.review.peek(TZ);
+    expect(overview.sessionInProgress).toBe(true);
+    expect(overview.queue.counts.new).toBe(1);
+
+    app.deps.clock.advance(DAY_MS); // the stored session belongs to yesterday now
+    expect((await app.repos.review.peek(TZ)).sessionInProgress).toBe(false);
+  });
+});

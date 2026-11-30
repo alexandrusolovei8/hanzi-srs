@@ -97,7 +97,9 @@ describe('studyDay — time zone changes', () => {
         }
       }
     }
-  });
+    // ~22k studyDay calls through Intl: well under a second alone, but it can pass the default
+    // 5 s when the whole suite runs in parallel under coverage instrumentation.
+  }, 30_000);
 });
 
 describe('validateDaySettings', () => {

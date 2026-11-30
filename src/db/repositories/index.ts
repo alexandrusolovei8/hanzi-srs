@@ -13,7 +13,7 @@ import { createWordRepository } from './words.ts';
 export type { BackupFile, DeviceDataCounts } from './backup.ts';
 export type { RepoError } from './errors.ts';
 export type { CommitOptions, CommitSummary, DeckTarget } from './imports.ts';
-export type { ReviewItem, ReviewState } from './review.ts';
+export type { ReviewItem, ReviewOverview, ReviewState } from './review.ts';
 
 export function createRepositories(db: HanziDb, deps: EntityDeps) {
   return {

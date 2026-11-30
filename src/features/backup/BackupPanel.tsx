@@ -12,7 +12,7 @@ interface Props {
   readonly timeZone: string;
   readonly onRestore: () => void;
   /** Injectable for tests; the share sheet with a download fallback by default. */
-  readonly share?: ShareFile;
+  readonly share?: ShareFile | undefined;
 }
 
 const OUTCOME_MESSAGES: Record<Exclude<ShareOutcome, 'needs-tap'>, string> = {
