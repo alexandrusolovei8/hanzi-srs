@@ -11,7 +11,8 @@ interface Props {
  * - recognition: the hanzi; "Show answer" adds pinyin and meaning;
  * - production: pinyin and meaning with a canvas to write the hanzi; "Show answer" shows the
  *   hanzi large above the canvas, whose drawing stays as it is (locked). The drawing is never
- *   saved: the canvas is keyed by card, so the next card starts blank.
+ *   saved: the canvas is keyed by card, so the next card starts blank. A screen that can show the
+ *   same card twice in a row must remount StudyCard itself (give it a key per presentation).
  */
 export function StudyCard({ item, revealed }: Props) {
   const { card, word } = item;

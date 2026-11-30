@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CardState } from '../../domain/card.ts';
@@ -268,6 +268,25 @@ describe('PracticeScreen — writing', () => {
 
     await user.click(screen.getByRole('button', { name: 'Good' }));
     expect(await screen.findByRole('heading', { name: 'Practice finished' })).toBeInTheDocument();
+  });
+
+  it('a card that comes straight back after "Again" starts with a blank canvas', async () => {
+    const ctx = await setup([word('一', 'yī', 'one')]); // a batch of one card
+    await seeAll(ctx.repos);
+    const { user } = renderScreen(ctx.repos);
+    await start(user, 'Writing');
+
+    const canvas = await screen.findByRole('img', { name: /^Your drawing/u });
+    fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: 'touch', clientX: 1, clientY: 1 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, pointerType: 'touch', clientX: 1, clientY: 1 });
+    expect(canvas).toHaveAccessibleName('Your drawing: 1 stroke');
+
+    await user.click(screen.getByRole('button', { name: 'Show answer' }));
+    await user.click(screen.getByRole('button', { name: 'Again' })); // the same card again
+    expect(await screen.findByText('Write the word')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^Your drawing/u })).toHaveAccessibleName(
+      'Your drawing: 0 strokes',
+    );
   });
 
   it('starts every writing card with a blank canvas', async () => {

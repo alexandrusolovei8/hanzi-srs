@@ -195,7 +195,13 @@ export default function PracticeScreen({
           <p className="text-center text-sm text-neutral-600 dark:text-neutral-400">
             Practice does not change your review schedule.
           </p>
-          <StudyCard item={current} revealed={revealed} />
+          {/* Keyed per answer: the same card can come straight back after "Again" (a batch of
+              one), and it must start with a blank canvas. */}
+          <StudyCard
+            key={phase.kind === 'active' ? phase.session.answers : 0}
+            item={current}
+            revealed={revealed}
+          />
 
           <div className="mt-auto">
             {revealed ? (
