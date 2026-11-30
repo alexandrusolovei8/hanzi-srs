@@ -60,6 +60,8 @@ Manual check on iPhone (installed Home Screen app):
 - [x] Review session UI (recognition), ratings, ReviewLog append (card + log in one transaction; double tap writes one log)
 - [x] Home screen with due counts, state navigation (no router), backup export (share sheet / download) with "Last backup" reminder, restore screen with explicit confirmation, `navigator.storage.persist()` (best effort)
 - [ ] M4b: settings screen (new cards per day, day cutoff, desired retention)
+- [ ] M4b (from the code review, 2026-11-30): a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
+- [ ] M4b (from the code review, 2026-11-30): cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
 - [ ] Subagent `test-writer` + `/code-review` on the M4 branch
 - [ ] Unify repository errors with `Result`: reads used by screens (`review.load`/`peek`, `backup.deviceCounts`/`lastExportAt`, `finishSession`) still throw on IndexedDB errors; screens catch them and show an error with "Try again" (code review, 2026-11-30). Return `Result<_, RepoError>` as CLAUDE.md asks, and give `ImportScreen`'s `decks.list()` (M2, no catch yet) the same treatment.
 
