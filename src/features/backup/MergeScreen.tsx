@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { readBackupFile } from '../../db/backup/backup.ts';
 import { describeBackupError } from '../../db/backup/messages.ts';
 import type { ChangesSince, TableChanges } from '../../domain/merge.ts';
@@ -135,6 +135,11 @@ export default function MergeScreen({
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<UndoInfo>();
   const [undoAsked, setUndoAsked] = useState(false);
+  /** Focus moves to the undo question when it opens, so screen readers read it (not an alert). */
+  const undoHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (undoAsked) undoHeading.current?.focus();
+  }, [undoAsked]);
   /** Bumped to read the undo state again (after a merge or an undo). */
   const [undoVersion, setUndoVersion] = useState(0);
   const [message, setMessage] = useState<string>();
@@ -288,17 +293,19 @@ export default function MergeScreen({
             <ChangeList changes={state.preview.changes} />
           </div>
           {warnings.length > 0 && (
-            <div
-              role="alert"
+            <section
+              aria-labelledby={`${id}-warnings`}
               className="rounded-lg border-2 border-amber-600 p-3 text-amber-900 dark:text-amber-200"
             >
-              <p className="font-semibold">Check before merging</p>
+              <h2 id={`${id}-warnings`} className="font-semibold">
+                Check before merging
+              </h2>
               <ul className="mt-1 list-disc pl-5">
                 {warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
               </ul>
-            </div>
+            </section>
           )}
           {state.preview.undoAvailable && (
             <p className="text-sm">
@@ -405,8 +412,11 @@ export default function MergeScreen({
             Discard undo copy
           </button>
           {undoAsked ? (
-            <div role="alert" className="flex flex-col gap-3">
-              <p className="font-semibold">
+            <div role="group" aria-labelledby={`${id}-undo`} className="flex flex-col gap-3">
+              <h2 id={`${id}-undo`} ref={undoHeading} tabIndex={-1} className="font-semibold">
+                Undo the merge?
+              </h2>
+              <p>
                 Undoing brings back the data as it was before the merge.{' '}
                 {describeChangesSince(undo.changesSince)}
               </p>

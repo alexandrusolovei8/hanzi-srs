@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
@@ -91,7 +91,7 @@ describe('MergeScreen', () => {
 
     await user.upload(fileInput(), await fileOf(other.repos));
 
-    const alert = await screen.findByRole('alert');
+    const alert = await screen.findByRole('region', { name: 'Check before merging' });
     expect(alert).toHaveTextContent('Check before merging');
     expect(alert).toHaveTextContent(/dated more than a day in the future/u);
     expect(alert).toHaveTextContent('1 word will be deleted because their deck was deleted.');
@@ -107,7 +107,7 @@ describe('MergeScreen', () => {
     await db.reviewLogs.add(makeReviewLog(deps, { ...card, id: 'ghost' }, { id: 'orphan' }));
 
     await user.upload(fileInput(), await fileOf(other.repos));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('region', { name: 'Check before merging' })).toHaveTextContent(
       /"Undo merge" will not be available after this merge/u,
     );
     expect(screen.queryByText(/so the merge can be undone/u)).not.toBeInTheDocument();
@@ -139,9 +139,38 @@ describe('MergeScreen', () => {
 
     await user.upload(fileInput(), await fileOf(other.repos));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await screen.findByRole('region', { name: 'Check before merging' })).toHaveTextContent(
       '1 card was reviewed on both devices: it keeps the state of its latest review, the other device’s progress on it is replaced (all reviews are kept in the history).',
     );
+  });
+
+  it('never shows two alerts at once: preview warnings are not an alert', async () => {
+    const { user, other, db, deps } = await setup();
+    other.deps.clock.set(deps.clock.now() + 2 * DAY); // future dates → a preview warning
+    await addWords(other.repos, ['谢谢']);
+    vi.spyOn(db.meta, 'put').mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'));
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+
+    expect(await screen.findByText(/does not have enough free storage/u)).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('region', { name: 'Check before merging' })).toBeInTheDocument();
+  });
+
+  it('asks to confirm the undo in a labelled group (not an alert) and moves focus to it', async () => {
+    const { user, other } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    await user.upload(fileInput(), await fileOf(other.repos));
+    await user.click(await confirmBox());
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo merge…' }));
+
+    const group = await screen.findByRole('group', { name: 'Undo the merge?' });
+    expect(within(group).getByRole('button', { name: 'Undo merge' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'Keep the merged data' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('alert')).toEqual([]);
+    expect(group).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('says when the device is full and changes nothing', async () => {
