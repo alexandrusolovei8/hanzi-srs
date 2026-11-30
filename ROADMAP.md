@@ -148,14 +148,18 @@ Branch `feat/merge-import`. Rules decided 2026-11-30 (SPEC §5 "Merge").
 - [x] Log consumers group by word + kind (`cardGroupKey`): new-card count, sibling rule, session summary. Free
       practice reads no logs; the backup counts are counts of reviews, not of cards. Future statistics (weak words)
       must use the same key (SPEC §5).
-- [ ] Property tests (fast-check, after `/vet-dependency`): idempotent, commutative, associative — with two/three
-      simulated devices from a common ancestor and with independent random valid states
+- [x] Property tests (fast-check 4.10.2, vetted with `/vet-dependency`): idempotent, commutative, associative —
+      with three devices simulated from a common ancestor and with independent random valid states. CI: 500 cases,
+      seed 20261130 (`FC_RUNS` / `FC_SEED` override). 10,000 cases pass locally in about 20 s. Breaking the word
+      tie-break (local side wins) makes both properties fail.
+      They found two bugs, both fixed with a regression test: a derived deletion broke associativity of the word
+      merge (now content decides a same-ms tie, deletion only between equal content), and re-adding a deleted word
+      restored a duplicate card a merge had deactivated (now one card per kind, `cardGroupWinners`).
 - [x] `mergeBackup` / `previewMerge` over IndexedDB: same limits and validation as Restore, one transaction,
       pre-merge snapshot (quota failure applies nothing), undo with a count of the reviews it discards
 - [x] "Merge backup" screen next to Restore, with preview, confirmation and undo (lazy chunk, 8.7 KB)
 
-**Status:** 2026-11-30, everything but the property tests (waiting for `/vet-dependency fast-check`). 531 tests,
-99.84% line coverage. Two simulated devices merged both ways end with identical data (db test).
+**Status:** done 2026-11-30 on `feat/merge-import` (not merged yet). 537 tests, 99.85% line coverage. Two simulated devices merged both ways end with identical data (db test).
 Manual check on iPhone (installed Home Screen app):
 
 - Merge a file exported on the desktop; then export on the phone and merge on the desktop — unverified
