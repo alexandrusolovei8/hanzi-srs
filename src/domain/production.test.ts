@@ -170,6 +170,18 @@ describe('queueCandidates — one card per word per study day', () => {
     expect(queueCandidates({ cards: [r, p], wordById: words, logs, day: DAY })).toEqual([r, p]);
   });
 
+  it('never holds a sibling that is in learning steps (Learning or Relearning)', () => {
+    const { deps, words, r, p } = siblings();
+    // E.g. recognition rated Again just before the cutoff; production shown just after it.
+    for (const state of [CardState.Learning, CardState.Relearning]) {
+      const learning = { ...r, state };
+      const log = makeReviewLog(deps, p, { reviewedAt: T0 });
+      expect(
+        queueCandidates({ cards: [learning, p], wordById: words, logs: [log], day: DAY }),
+      ).toEqual([learning, p]);
+    }
+  });
+
   it('keeps both cards when both were shown today (neither is cut mid-learning)', () => {
     const { deps, words, r, p } = siblings();
     const logs = [

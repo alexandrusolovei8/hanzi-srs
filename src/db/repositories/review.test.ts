@@ -322,6 +322,29 @@ describe('ReviewRepository — production cards (M5)', () => {
     expect(kindsOf(state)).toEqual(['recognition']); // relearning; production held
   });
 
+  it('a learning step that crosses the day cutoff is not held by its sibling', async () => {
+    const app = await appWithMeanings(['你好', 'hello']);
+    const fsrs = await scheduler();
+    // 03:58 Madrid (cutoff 04:00): first look at the word, rated Good → Learning, due 04:08.
+    app.deps.clock.set(Date.UTC(2026, 2, 3, 2, 58));
+    const [recognition] = (await app.repos.review.load(TZ)).queue.cards;
+    if (!recognition) throw new Error('setup');
+    const learning = unwrap(await app.repos.review.rate(fsrs, recognition.id, Grade.Good, 1000));
+    expect(learning.state).toBe(CardState.Learning);
+    expect(learning.dueAt).toBe(Date.UTC(2026, 2, 3, 3, 8)); // 10-minute step
+
+    // 04:01, a new study day: the production card is eligible now and is shown first.
+    app.deps.clock.set(Date.UTC(2026, 2, 3, 3, 1));
+    let state = await app.repos.review.load(TZ);
+    expect(kindsOf(state)).toEqual(['production']);
+    unwrap(await app.repos.review.rate(fsrs, state.queue.cards[0]?.id ?? '', Grade.Good, 1000));
+
+    // When the recognition step is due, it is still shown that day.
+    app.deps.clock.set(learning.dueAt);
+    state = await app.repos.review.load(TZ);
+    expect(state.queue.cards.map((c) => c.id)).toContain(recognition.id);
+  });
+
   it('the new-card limit is shared by both kinds', async () => {
     const app = await appWithMeanings(['一', 'one'], ['二', 'two'], ['三', 'three']);
     const fsrs = await scheduler();

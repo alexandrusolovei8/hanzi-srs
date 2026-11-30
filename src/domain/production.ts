@@ -64,8 +64,9 @@ export interface QueueCandidatesInput {
  * The cards allowed in today's queue (before buildQueue applies due dates and the new-card limit):
  * the eligible cards (see eligibleCards), minus siblings. Siblings (cards of the same word) don't
  * both appear in one study day: once a card of the word was shown today — any review in the study
- * day, relearning included — the other cards of that word wait until tomorrow. A card that was
- * itself shown today keeps going (learning steps).
+ * day, relearning included — the other cards of that word wait until tomorrow. Never held: a
+ * card that was itself shown today, and a card in learning steps (Learning/Relearning) — a step
+ * that crosses the day cutoff must not wait a whole day because its sibling went first.
  */
 export function queueCandidates(input: QueueCandidatesInput): Card[] {
   const { cards, wordById, logs, day } = input;
@@ -88,6 +89,7 @@ export function queueCandidates(input: QueueCandidatesInput): Card[] {
   return eligibleCards(cards, wordById).filter((card) => {
     const shown = shownByWord.get(card.wordId);
     const siblingShown = shown !== undefined && [...shown].some((id) => id !== card.id);
-    return !siblingShown || shownToday.has(card.id);
+    const inSteps = card.state === CardState.Learning || card.state === CardState.Relearning;
+    return !siblingShown || shownToday.has(card.id) || inSteps;
   });
 }
