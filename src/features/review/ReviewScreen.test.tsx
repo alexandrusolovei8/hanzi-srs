@@ -117,6 +117,49 @@ describe('ReviewScreen — one card', () => {
   });
 });
 
+describe('ReviewScreen — writing (production) card', () => {
+  /** 你好 seen in review on an earlier day: today only its production card is due (new). */
+  async function productionDue() {
+    const ctx = await setup();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const recognition = (await ctx.repos.cards.listActive()).find((c) => c.kind === 'recognition');
+    if (!recognition) throw new Error('setup');
+    await ctx.db.cards.update(recognition.id, {
+      state: CardState.Review,
+      dueAt: ctx.deps.clock.now() + 10 * 24 * 60 * MINUTE,
+    } satisfies Partial<Card>);
+    return ctx;
+  }
+
+  it('asks for the hanzi from pinyin and meaning, with a canvas', async () => {
+    const { repos, deps } = await productionDue();
+    renderScreen(repos, deps.clock);
+    expect(await screen.findByText('Write the word')).toBeInTheDocument();
+    expect(screen.getByText('nǐ hǎo')).toBeInTheDocument();
+    expect(screen.getByText('hello')).toBeInTheDocument();
+    expect(screen.queryByText('你好')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Your drawing: 0 strokes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+
+  it('"Show answer" reveals the hanzi and locks the drawing; the rating is saved for that card', async () => {
+    const { repos, deps } = await productionDue();
+    const { user } = renderScreen(repos, deps.clock);
+    const production = (await repos.cards.listActive()).find((c) => c.kind === 'production');
+
+    await revealed(user);
+    expect(screen.getByText('你好')).toHaveAttribute('lang', 'zh-Hans');
+    expect(screen.getByRole('img', { name: /^Your drawing/u })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Answer: 你好');
+
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await waitFor(async () => {
+      expect(await repos.reviewLogs.listByCard(production?.id ?? '')).toHaveLength(1);
+    });
+  });
+});
+
 describe('ReviewScreen — saving', () => {
   it('a saved rating whose next card fails to load is not shown as failed and cannot be rated again', async () => {
     const { repos, deps, db } = await setup([

@@ -105,6 +105,7 @@ describe('App navigation', () => {
     const { user } = renderApp(ctx);
     await user.click(await screen.findByRole('button', { name: 'Free practice' }));
     expect(await screen.findByRole('heading', { name: 'Practice' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Recognition' }));
     expect(await screen.findByText('你好')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '‹ Home' }));
     expect(await home()).toBeInTheDocument();
