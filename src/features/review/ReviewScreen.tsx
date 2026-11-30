@@ -41,6 +41,9 @@ export interface ReviewScreenProps {
   readonly schedulerFactory?: SchedulerFactory | undefined;
 }
 
+const LOAD_FAILED = 'The cards could not be loaded from this device.';
+const SAVED_BUT_NOT_LOADED = 'Your rating was saved, but the next card could not be loaded.';
+
 function describeRateError(error: RepoError): string {
   switch (error.kind) {
     case 'not-found':
@@ -81,6 +84,8 @@ export default function ReviewScreen({
   const [revealed, setRevealed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  /** The queue could not be loaded; shown with a "Try again" button instead of a card. */
+  const [loadError, setLoadError] = useState<string>();
   const [announcement, setAnnouncement] = useState('');
   // A ref, not only state: two taps in the same frame both see `saving === false`.
   const savingRef = useRef(false);
@@ -145,25 +150,33 @@ export default function ReviewScreen({
     setSaving(true);
     setError(undefined);
     try {
-      const result = await review.rate(
-        scheduler,
-        current.card.id,
-        grade,
-        clock.now() - shownAtRef.current,
-      );
-      if (!result.ok) {
-        setError(describeRateError(result.error));
-        if (result.error.kind === 'not-found') await reload();
+      let result;
+      try {
+        result = await review.rate(
+          scheduler,
+          current.card.id,
+          grade,
+          clock.now() - shownAtRef.current,
+        );
+      } catch {
+        setError('The rating could not be saved on this device. Try again.');
         return;
       }
-      const next = await reload();
-      setAnnouncement(
-        next.current
-          ? `Saved ${GRADE_LABEL[grade]}. ${remainingText(next)}`
-          : `Saved ${GRADE_LABEL[grade]}.`,
-      );
-    } catch {
-      setError('The rating could not be saved on this device. Try again.');
+      if (!result.ok) {
+        setError(describeRateError(result.error));
+        if (result.error.kind === 'not-found') await reloadOrReport(LOAD_FAILED);
+        return;
+      }
+      // Saved: the card must not stay on screen, or a retry would rate it twice.
+      setState(undefined);
+      const next = await reloadOrReport(SAVED_BUT_NOT_LOADED);
+      if (next) {
+        setAnnouncement(
+          next.current
+            ? `Saved ${GRADE_LABEL[grade]}. ${remainingText(next)}`
+            : `Saved ${GRADE_LABEL[grade]}.`,
+        );
+      }
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -175,6 +188,17 @@ export default function ReviewScreen({
     setRevealed(true);
     const { pinyin, meaning } = current.word;
     setAnnouncement(`Answer: ${[pinyin, meaning || 'no meaning yet'].filter(Boolean).join(', ')}`);
+  }
+
+  /** Reloads the queue; on failure shows `message` with a retry instead of a card. */
+  async function reloadOrReport(message: string): Promise<ReviewState | undefined> {
+    setLoadError(undefined);
+    try {
+      return await reload();
+    } catch {
+      setLoadError(message);
+      return undefined;
+    }
   }
 
   async function handleDone() {
@@ -215,7 +239,20 @@ export default function ReviewScreen({
         </p>
       )}
 
-      {!state && <p role="status">Loading cards…</p>}
+      {loadError && (
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-red-700 p-3">
+          <p>{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void reloadOrReport(LOAD_FAILED)}
+            className={`${BIG_BUTTON} bg-red-700`}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {!state && !loadError && <p role="status">Loading cards…</p>}
 
       {state?.current && (
         <>

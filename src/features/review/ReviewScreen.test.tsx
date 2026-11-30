@@ -104,6 +104,32 @@ describe('ReviewScreen — one card', () => {
 });
 
 describe('ReviewScreen — saving', () => {
+  it('a saved rating whose next card fails to load is not shown as failed and cannot be rated again', async () => {
+    const { repos, deps, db } = await setup([
+      word('你好', 'nǐ hǎo', 'hello'),
+      word('谢谢', 'xièxie', 'thanks'),
+    ]);
+    const load = vi.spyOn(repos.review, 'load');
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    // The rating commits, then reloading the queue fails once (e.g. a transient IndexedDB error).
+    load.mockRejectedValueOnce(new Error('UnknownError'));
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your rating was saved, but the next card could not be loaded.',
+    );
+    expect(screen.queryByText(/could not be saved/u)).not.toBeInTheDocument();
+    expect(screen.queryByText('你好')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Good' })).not.toBeInTheDocument();
+    expect(await db.reviewLogs.count()).toBe(1);
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
   it('disables the rating buttons while a rating is being saved', async () => {
     const { repos, deps } = await setup();
     let finish: (() => void) | undefined;
