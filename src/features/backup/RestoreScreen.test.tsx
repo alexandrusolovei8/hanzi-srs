@@ -66,6 +66,28 @@ describe('RestoreScreen', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('shows the same counts after restoring as before (deleted rows are not counted)', async () => {
+    const other = setupRepos();
+    await addWords(other.repos, 'HSK 1', ['你好', '谢谢', '朋友']);
+    const [deck] = await other.repos.decks.list();
+    const friend = (await other.repos.words.listByDeck(deck?.id ?? '')).find(
+      (w) => w.hanzi === '朋友',
+    );
+    unwrap(await other.repos.words.softDelete(friend?.id ?? ''));
+    const { json, name } = await other.repos.backup.createFile('UTC');
+
+    const { user } = await renderScreen();
+    await user.upload(fileInput(), new File([json], name, { type: 'application/json' }));
+    expect(await screen.findByText('Words: 2')).toBeInTheDocument();
+    expect(screen.getByText('Cards: 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /all data on this device/u }));
+    await user.click(screen.getByRole('button', { name: 'Replace all data' }));
+
+    await screen.findByText('✓ Backup restored');
+    expect(screen.getByText('Words: 2')).toBeInTheDocument();
+    expect(screen.getByText('Cards: 2')).toBeInTheDocument();
+  });
+
   it('rejects a file that is not a valid backup and keeps the data', async () => {
     const { user, db } = await renderScreen();
     await user.upload(fileInput(), new File(['hanzi\n你好'], 'words.json'));

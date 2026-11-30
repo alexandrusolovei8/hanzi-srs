@@ -12,7 +12,12 @@ type State =
       readonly text: string;
       readonly preview: BackupPreview;
     }
-  | { readonly step: 'done'; readonly summary: ImportSummary };
+  | {
+      readonly step: 'done';
+      /** What the confirm step showed (active rows only), so the numbers match after restoring. */
+      readonly preview: BackupPreview;
+      readonly summary: ImportSummary;
+    };
 
 export interface RestoreScreenProps {
   readonly backup: Repositories['backup'];
@@ -72,12 +77,12 @@ export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
     }
   }
 
-  async function handleRestore(text: string) {
+  async function handleRestore(text: string, preview: BackupPreview) {
     setBusy(true);
     setError(undefined);
     try {
       const result = await backup.restore(text);
-      if (result.ok) setState({ step: 'done', summary: result.value });
+      if (result.ok) setState({ step: 'done', preview, summary: result.value });
       else setError(describeBackupError(result.error));
     } finally {
       setBusy(false);
@@ -164,7 +169,7 @@ export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
           <button
             type="button"
             disabled={!understood || busy}
-            onClick={() => void handleRestore(state.text)}
+            onClick={() => void handleRestore(state.text, state.preview)}
             className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
           >
             {busy ? 'Restoring…' : 'Replace all data'}
@@ -188,9 +193,9 @@ export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
           <div role="status" className="rounded-lg border-2 border-green-700 p-3">
             <p className="font-semibold">✓ Backup restored</p>
             <ul className="mt-1 list-disc pl-5">
-              <li>Words: {state.summary.words}</li>
-              <li>Cards: {state.summary.cards + state.summary.generatedCards}</li>
-              <li>Reviews: {state.summary.reviewLogs}</li>
+              <li>Words: {state.preview.words}</li>
+              <li>Cards: {state.preview.cards + state.summary.generatedCards}</li>
+              <li>Reviews: {state.preview.reviewLogs}</li>
             </ul>
           </div>
           <button
