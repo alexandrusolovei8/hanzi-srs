@@ -149,6 +149,7 @@ Deferred:
 - [ ] Settings screen (new cards per day, day cutoff, desired retention)
 - [ ] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
 - [ ] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
+- [ ] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
 
 ## Real use
 
