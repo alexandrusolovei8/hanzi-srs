@@ -2,7 +2,7 @@
 // validation as Restore; the merge itself is the pure `planMerge` from the domain.
 import type { Clock } from '../../domain/clock.ts';
 import type { EntityDeps } from '../../domain/entity.ts';
-import { countFutureRows, planMerge, type MergePlan } from '../../domain/merge.ts';
+import { countFutureRows, planMerge, type MergePlan, type SyncData } from '../../domain/merge.ts';
 import type { PreMergeSnapshot } from '../../domain/meta.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
 import type { HanziDb } from '../database.ts';
@@ -18,6 +18,7 @@ import {
   type ImportSummary,
 } from './backup.ts';
 import { BACKUP_SCHEMA_VERSION, type Backup, type BackupError } from './format.ts';
+import { validateBackup } from './validate.ts';
 
 export interface MergePreview {
   readonly exportedAt: number;
@@ -25,6 +26,26 @@ export interface MergePreview {
   readonly diagnostics: MergePlan['diagnostics'];
   /** Rows with `updatedAt` more than 24 h ahead of this device's clock, per side. */
   readonly futureRows: { readonly incoming: number; readonly local: number };
+  /**
+   * False when the data on this device would not pass backup validation: its pre-merge copy could
+   * not be restored, so "Undo merge" would not be available after merging.
+   */
+  readonly undoAvailable: boolean;
+}
+
+export interface MergeOptions {
+  /** Merge even though the pre-merge copy would not be restorable (see `undoAvailable`). */
+  readonly withoutUndo?: boolean;
+}
+
+/** All data as a backup object, for the pre-merge snapshot. */
+function snapshotOf(local: SyncData, takenAt: number): Backup {
+  return { schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: takenAt, ...local };
+}
+
+/** Whether a snapshot of `local` could be restored by undo (same validation as any backup). */
+function restorable(local: SyncData): boolean {
+  return validateBackup(snapshotOf(local, 0)).ok;
 }
 
 export interface MergeSummary {
@@ -64,6 +85,7 @@ export async function previewMerge(
     changes: plan.changes,
     diagnostics: plan.diagnostics,
     futureRows: { incoming: countFutureRows(incoming, now), local: countFutureRows(local, now) },
+    undoAvailable: restorable(local),
   });
 }
 
@@ -77,29 +99,35 @@ export async function mergeBackup(
   db: HanziDb,
   raw: unknown,
   deps: EntityDeps,
+  options: MergeOptions = {},
 ): Promise<Result<MergeSummary, BackupError>> {
   const prepared = prepareBackup(raw);
   if (!prepared.ok) return prepared;
   const incoming = prepared.value;
 
   try {
-    return ok(
-      await db.transaction('rw', backupTables(db), async (): Promise<MergeSummary> => {
+    return await db.transaction(
+      'rw',
+      backupTables(db),
+      async (): Promise<Result<MergeSummary, BackupError>> => {
         const local = await readSyncData(db);
         const plan = planMerge(local, incoming);
         const summary = { changes: plan.changes, diagnostics: plan.diagnostics };
         // Nothing to change (e.g. the same file merged twice): keep the earlier snapshot, so
         // "Undo merge" still goes back to before the real merge, and the review session.
-        if (!planWrites(plan)) return { ...summary, applied: false, generatedCards: 0 };
+        if (!planWrites(plan)) return ok({ ...summary, applied: false, generatedCards: 0 });
 
         const takenAt = deps.clock.now();
-        const backup: Backup = {
-          schemaVersion: BACKUP_SCHEMA_VERSION,
-          exportedAt: takenAt,
-          ...local,
-        };
-        const snapshot: PreMergeSnapshot = { takenAt, backup };
-        await db.meta.put({ key: 'preMerge', value: snapshot });
+        const backup = snapshotOf(local, takenAt);
+        if (validateBackup(backup).ok) {
+          const snapshot: PreMergeSnapshot = { takenAt, backup };
+          await db.meta.put({ key: 'preMerge', value: snapshot });
+        } else if (options.withoutUndo === true) {
+          // An older snapshot would undo this merge too, and everything since: drop it.
+          await db.meta.delete('preMerge');
+        } else {
+          return err({ kind: 'undo-unavailable' } as const);
+        }
 
         await db.decks.bulkPut([...plan.writes.decks]);
         await db.words.bulkPut([...plan.writes.words]);
@@ -108,8 +136,8 @@ export async function mergeBackup(
         await rebuildCharacters(db, plan.merged.words);
         await db.meta.delete('session');
         const generatedCards = await generateMissingCards(db, deps);
-        return { ...summary, applied: true, generatedCards };
-      }),
+        return ok({ ...summary, applied: true, generatedCards });
+      },
     );
   } catch (e) {
     return err(writeError(e));

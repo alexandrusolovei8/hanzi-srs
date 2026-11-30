@@ -31,6 +31,8 @@ export function describeBackupError(error: BackupError): string {
       return `The backup could not be saved on this device (${error.message}). Your current data was not changed.`;
     case 'storage-full':
       return 'This device does not have enough free storage (a copy of your current data is kept before merging, so it can be undone). Nothing was changed. Free up space and try again.';
+    case 'undo-unavailable':
+      return 'Some data on this device is damaged, so this merge could not be undone. Nothing was changed. Confirm that you want to merge without the option to undo.';
     case 'no-snapshot':
       return 'There is no merge to undo any more. Your current data was not changed.';
   }

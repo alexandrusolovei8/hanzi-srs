@@ -163,6 +163,29 @@ describe('mergeBackup', () => {
     expect(again.applied).toBe(false);
   });
 
+  it('does not promise an undo it cannot do: invalid local data needs an explicit confirmation', async () => {
+    const { desktop, phone } = await twoDevices();
+    await addWords(phone, '再见');
+    // Local data the backup validator rejects (e.g. left by an older bug): a log without its card.
+    const [card] = await desktop.db.cards.toArray();
+    if (!card) throw new Error('setup');
+    await desktop.db.reviewLogs.add(
+      makeReviewLog(desktop.deps, { ...card, id: 'ghost' }, { id: 'orphan-log' }),
+    );
+    const file = await fileOf(phone);
+    const before = await dataOf(desktop);
+
+    const refused = await desktop.repos.backup.merge(file);
+
+    expect(refused).toMatchObject({ ok: false, error: { kind: 'undo-unavailable' } });
+    expect(await dataOf(desktop)).toEqual(before);
+    expect(unwrap(await desktop.repos.backup.previewMerge(file)).undoAvailable).toBe(false);
+
+    const forced = unwrap(await desktop.repos.backup.merge(file, { withoutUndo: true }));
+    expect(forced.applied).toBe(true);
+    expect(await desktop.repos.backup.undoInfo()).toBeUndefined();
+  });
+
   it('keeps one card per word and kind when both devices generated it, logs of both kept', async () => {
     const { desktop, phone } = await twoDevices();
     // Simulates both devices updating to M5b on their own: each generates its production cards.

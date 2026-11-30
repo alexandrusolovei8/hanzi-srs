@@ -96,6 +96,30 @@ describe('MergeScreen', () => {
     expect(alert).toHaveTextContent(/4 cards on this device will become inactive/u);
   });
 
+  it('warns that undo will not be available and needs a second confirmation', async () => {
+    const { user, other, db, deps } = await setup();
+    await addWords(other.repos, ['谢谢']);
+    const [card] = await db.cards.toArray();
+    if (!card) throw new Error('setup');
+    // Damaged local data: a review log whose card does not exist.
+    await db.reviewLogs.add(makeReviewLog(deps, { ...card, id: 'ghost' }, { id: 'orphan' }));
+
+    await user.upload(fileInput(), await fileOf(other.repos));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /"Undo merge" will not be available after this merge/u,
+    );
+    expect(screen.queryByText(/so the merge can be undone/u)).not.toBeInTheDocument();
+    await user.click(await confirmBox());
+    const merge = screen.getByRole('button', { name: 'Merge' });
+    expect(merge).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /without the option to undo/u }));
+    await user.click(merge);
+
+    expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();
+    expect(await db.words.count()).toBe(2);
+    expect(screen.queryByRole('button', { name: 'Undo merge…' })).not.toBeInTheDocument();
+  });
+
   it('says when the device is full and changes nothing', async () => {
     const { user, other, db } = await setup();
     await addWords(other.repos, ['谢谢']);

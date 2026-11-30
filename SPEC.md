@@ -182,6 +182,9 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
   generates missing cards. `meta` itself is not merged. If the snapshot does not fit (storage quota), nothing is
   applied and the user is told. A merge that changes nothing (e.g. the same file twice) writes nothing at all: the
   snapshot of the earlier merge and the review session stay.
+- The snapshot must pass the same `validateBackup` as any backup, or undo could not restore it. If the device data
+  fails it (e.g. damage left by an older bug), the preview says "Undo merge" will not be available and merging needs
+  a second, explicit confirmation; such a merge drops any older snapshot.
 - **Undo merge** replaces all data with the snapshot. It is offered only while the snapshot exists, and first says
   how many reviews made after the merge (`reviewedAt` later than the snapshot) will be discarded. Only the latest
   snapshot is kept; it can also be saved as a file. The snapshot lives in the app storage, so if iOS evicts it, it

@@ -16,6 +16,7 @@ import {
   previewMerge,
   undoInfo,
   undoMerge,
+  type MergeOptions,
   type MergePreview,
   type MergeSummary,
   type UndoInfo,
@@ -86,10 +87,13 @@ export function createBackupRepository(db: HanziDb, deps: EntityDeps) {
     },
 
     /** Combines the file with this device's data, in one transaction (see mergeBackup). */
-    async merge(text: string): Promise<Result<MergeSummary, BackupError>> {
+    async merge(
+      text: string,
+      options: MergeOptions = {},
+    ): Promise<Result<MergeSummary, BackupError>> {
       const raw = parseBackupJson(text);
       if (!raw.ok) return raw;
-      return mergeBackup(db, raw.value, deps);
+      return mergeBackup(db, raw.value, deps, options);
     },
 
     /** Present only while the pre-merge snapshot exists. */

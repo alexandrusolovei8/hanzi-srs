@@ -39,4 +39,9 @@ export type BackupError =
   /** The device ran out of storage (e.g. for the pre-merge snapshot). Nothing was written. */
   | { readonly kind: 'storage-full' }
   /** "Undo merge" without a pre-merge snapshot (already undone, or replaced by a restore). */
-  | { readonly kind: 'no-snapshot' };
+  | { readonly kind: 'no-snapshot' }
+  /**
+   * The data on this device would not pass backup validation, so its pre-merge copy could not be
+   * restored by "Undo merge". Merging needs an explicit confirmation (`withoutUndo`).
+   */
+  | { readonly kind: 'undo-unavailable' };

@@ -47,6 +47,11 @@ function describeChanges(
 function warningsOf(preview: MergePreview): string[] {
   const { diagnostics: d, changes, futureRows } = preview;
   const list: string[] = [];
+  if (!preview.undoAvailable) {
+    list.push(
+      'Some data on this device is damaged, so a copy of it cannot be kept: "Undo merge" will not be available after this merge. Export a backup first if you want to keep the current data.',
+    );
+  }
   if (futureRows.incoming + futureRows.local > 0) {
     const where = [
       futureRows.incoming > 0 ? `${String(futureRows.incoming)} in the file` : '',
@@ -107,6 +112,8 @@ export default function MergeScreen({
   const [state, setState] = useState<State>({ step: 'choose' });
   const [error, setError] = useState<string>();
   const [checked, setChecked] = useState(false);
+  /** Second confirmation, only when the merge could not be undone. */
+  const [withoutUndo, setWithoutUndo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<UndoInfo>();
   const [undoAsked, setUndoAsked] = useState(false);
@@ -156,12 +163,13 @@ export default function MergeScreen({
         return;
       }
       setChecked(false);
+      setWithoutUndo(false);
       setState({ step: 'confirm', fileName: file.name, text: text.value, preview: preview.value });
     });
 
-  const handleMerge = (text: string) =>
+  const handleMerge = (text: string, options: { withoutUndo: boolean }) =>
     run(async () => {
-      const result = await backup.merge(text);
+      const result = await backup.merge(text, options);
       if (!result.ok) {
         setError(describeBackupError(result.error));
         return;
@@ -264,9 +272,11 @@ export default function MergeScreen({
               </ul>
             </div>
           )}
-          <p className="text-sm">
-            A copy of the current data is kept on this device, so the merge can be undone.
-          </p>
+          {state.preview.undoAvailable && (
+            <p className="text-sm">
+              A copy of the current data is kept on this device, so the merge can be undone.
+            </p>
+          )}
           <label className="flex min-h-11 items-center gap-3">
             <input
               type="checkbox"
@@ -278,10 +288,25 @@ export default function MergeScreen({
             />
             <span>I have checked the changes. Merge this backup into the data on this device.</span>
           </label>
+          {!state.preview.undoAvailable && (
+            <label className="flex min-h-11 items-center gap-3">
+              <input
+                type="checkbox"
+                checked={withoutUndo}
+                onChange={(e) => {
+                  setWithoutUndo(e.currentTarget.checked);
+                }}
+                className="size-6 shrink-0"
+              />
+              <span>Merge anyway, without the option to undo.</span>
+            </label>
+          )}
           <button
             type="button"
-            disabled={!checked || busy}
-            onClick={() => void handleMerge(state.text)}
+            disabled={!checked || (!state.preview.undoAvailable && !withoutUndo) || busy}
+            onClick={() =>
+              void handleMerge(state.text, { withoutUndo: !state.preview.undoAvailable })
+            }
             className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
           >
             {busy ? 'Merging…' : 'Merge'}
