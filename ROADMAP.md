@@ -293,6 +293,11 @@ merge union + conflict checks for undos, and an `undo` op in the merge property 
       2026-12-13, `jose` 6.2.19 → 2026-12-14 (so not before **2026-12-14**). Also requires reviewing `cross-spawn`
       first (four releases on 2026-11-29 after the Windows command-injection advisories of 2026-11-28). Run it
       through `/vet-dependency` before installing. Until then, protocol tests drive the server over stdio by hand.
+- [ ] **2026-12-12: update `cross-spawn`.** The lockfile pins 7.0.6 (via eslint and workbox-build → glob →
+      foreground-child), affected by GHSA-ghv9-86vm-4v8m / CVE-2026-137199 (command injection on Windows when
+      spawning batch files; fixed in 7.1.0). Review 7.1.x (7.1.2 preferred) with `/vet-dependency`, then update
+      only that package and check that the lockfile diff touches only its entry and its dependencies. Until then: no
+      `overrides`, no `npm update`, and no `npm install` without a named package.
 
 ## Portfolio
 
