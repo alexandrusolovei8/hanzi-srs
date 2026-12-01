@@ -3,6 +3,7 @@ import { backupStatus, formatDaysAgo } from '../../domain/backupStatus.ts';
 import type { Clock } from '../../domain/clock.ts';
 import type { BackupFile, Repositories } from '../../db/repositories/index.ts';
 import { shareOrDownload, type ShareOutcome } from '../../platform/share.ts';
+import type { SaveBarrier } from '../review/saveBarrier.ts';
 
 export type ShareFile = (file: File, options: { retry: boolean }) => Promise<ShareOutcome>;
 
@@ -14,6 +15,11 @@ interface Props {
   readonly onMerge: () => void;
   /** Injectable for tests; the share sheet with a download fallback by default. */
   readonly share?: ShareFile | undefined;
+  /**
+   * Waits for a pending rating save before touching data (SPEC §5 "Review session").
+   * TODO(M4b): not used yet.
+   */
+  readonly saveBarrier?: SaveBarrier | undefined;
 }
 
 const OUTCOME_MESSAGES: Record<Exclude<ShareOutcome, 'needs-tap'>, string> = {

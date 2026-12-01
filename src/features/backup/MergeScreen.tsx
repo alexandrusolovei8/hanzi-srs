@@ -11,6 +11,7 @@ import type {
 import { shareOrDownload } from '../../platform/share.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import type { ShareFile } from './BackupPanel.tsx';
+import type { SaveBarrier } from '../review/saveBarrier.ts';
 
 type State =
   | { readonly step: 'choose' }
@@ -28,6 +29,11 @@ export interface MergeScreenProps {
   readonly onClose: () => void;
   /** Injectable for tests; the share sheet with a download fallback by default. */
   readonly share?: ShareFile | undefined;
+  /**
+   * Waits for a pending rating save before touching data (SPEC §5 "Review session").
+   * TODO(M4b): not used yet.
+   */
+  readonly saveBarrier?: SaveBarrier | undefined;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`;

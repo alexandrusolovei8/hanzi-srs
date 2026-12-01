@@ -14,12 +14,18 @@ export interface QueueSettings {
    * (Anki's "learn ahead limit"; same 20-minute default).
    */
   readonly learnAheadMs: number;
+  /**
+   * Review-state cards per study day, across all decks (SPEC §5 "Settings").
+   * TODO(M4b): not applied yet by buildQueue.
+   */
+  readonly maxReviewsPerDay: number;
 }
 
 export const DEFAULT_QUEUE_SETTINGS: QueueSettings = {
   newPerDay: 20,
   reviewsPerNew: 4,
   learnAheadMs: 20 * 60_000,
+  maxReviewsPerDay: 200,
 };
 
 export interface QueueInput {
@@ -29,6 +35,8 @@ export interface QueueInput {
   readonly day: StudyDay;
   /** New cards already introduced in this study day (see countNewIntroduced). */
   readonly newIntroducedToday: number;
+  /** Review-state cards already rated in this study day (see countReviewsDone). Defaults to 0. */
+  readonly reviewsDoneToday?: number;
   readonly settings: QueueSettings;
 }
 
@@ -41,6 +49,11 @@ export interface ReviewQueue {
    * the time to come back ("come back in N min").
    */
   readonly waitUntil?: number;
+  /**
+   * Set (to the limit) when Review-state cards due today are held back by maxReviewsPerDay:
+   * "Daily review limit reached (N). Change it in Settings". TODO(M4b): never set yet.
+   */
+  readonly reviewLimitReached?: number;
 }
 
 const isLearning = (c: Card) => c.state === CardState.Learning || c.state === CardState.Relearning;
@@ -123,3 +136,18 @@ export function countNewIntroduced(
   }
   return keys.size;
 }
+
+/**
+ * Review-state cards rated in a study day, counted from the ReviewLog: a log whose pre-review
+ * snapshot is Review, one per word and kind when the lookup knows the card.
+ */
+/* eslint-disable @typescript-eslint/no-unused-vars -- TODO(M4b): stub */
+export function countReviewsDone(
+  _logs: readonly ReviewLog[],
+  _day: StudyDay,
+  _lookup: CardLookup = new Map(),
+): number {
+  // TODO(M4b): count them. Stub: 0, so the limit never applies (the M4a behavior).
+  return 0;
+}
+/* eslint-enable @typescript-eslint/no-unused-vars */

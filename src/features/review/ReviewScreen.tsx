@@ -13,6 +13,7 @@ import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
+import type { SaveBarrier } from './saveBarrier.ts';
 
 // ts-fsrs itself is only downloaded when the factory is first called (lazy chunk).
 const defaultSchedulerFactory = createTsFsrsSchedulerFactory();
@@ -25,6 +26,14 @@ export interface ReviewScreenProps {
   readonly onHome: () => void;
   /** Injectable for tests; ts-fsrs by default. */
   readonly schedulerFactory?: SchedulerFactory | undefined;
+  /**
+   * Tracks the pending-rating save so data operations can wait for it (SPEC §5 "Review session").
+   * TODO(M4b): not used yet.
+   */
+  readonly saveBarrier?: SaveBarrier | undefined;
+  /** Undo window and double-tap guard, shortened by tests. TODO(M4b): not used yet. */
+  readonly undoWindowMs?: number | undefined;
+  readonly tapGuardMs?: number | undefined;
 }
 
 const LOAD_FAILED = 'The cards could not be loaded from this device.';

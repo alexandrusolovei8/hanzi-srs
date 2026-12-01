@@ -13,6 +13,7 @@ import { readImportFile } from '../../importers/readFile.ts';
 import type { RawEntry } from '../../importers/types.ts';
 import { ChooseFileStep, type ChooseFileResult } from './ChooseFileStep.tsx';
 import { PreviewStep } from './PreviewStep.tsx';
+import type { SaveBarrier } from '../review/saveBarrier.ts';
 
 interface PreviewState {
   readonly step: 'preview';
@@ -33,6 +34,11 @@ export interface ImportScreenProps {
   readonly onClose: () => void;
   /** Injectable for tests; pinyin-pro by default. */
   readonly pinyin?: PinyinTool;
+  /**
+   * Waits for a pending rating save before touching data (SPEC §5 "Review session").
+   * TODO(M4b): not used yet.
+   */
+  readonly saveBarrier?: SaveBarrier | undefined;
 }
 
 /** Two steps: choose file + deck → preview + confirm. Loaded lazily (pulls in pinyin-pro). */
