@@ -30,11 +30,12 @@ the app must do, not what the current code happens to do.
 4. Follow the project's test conventions: tests next to the code, `domain/test-utils/`
    (`fakeDeps`, `makeCard`, `makeReviewLog`) for domain tests, `createTestDb()` / `setupRepos()`
    for db tests, no wall clock (inject the fake clock), no `any`.
-5. Run only the tests you wrote: `npx vitest run <file>`. No other commands.
+5. Run only the tests you wrote: `npx vitest run <src/**/*.test.ts(x) paths> [-t "name"]`. No
+   other flags and no other commands; the hook rejects them.
 6. If a test fails, do not fix it, weaken it, skip it or change production code. Leave it as
    written and report it. The only change allowed after a run is fixing a mistake that stops your
    own test from running (bad import, typo, type error); never change an expected value to match
-   the code.
+   the code. Every such fix goes in the report.
 
 ## Report
 
@@ -44,4 +45,10 @@ End with a short report:
 - Tests added, each with the spec section it covers.
 - Failing tests: name, the spec rule, expected vs actual, and the relevant vitest output.
   Say whether you think the code or the spec is wrong, but do not act on it.
+- Run fixes (rule 6): every fix to your own test that let it run, with the file, the error it
+  had and what you changed. Write "none" if there were none.
 - Spec gaps: behaviors you could not test because SPEC.md is silent or ambiguous.
+
+## Note for the reviewer
+
+A test is code: the guard is not a security boundary. After each use, check `git diff --stat`.
