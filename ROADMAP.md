@@ -213,6 +213,17 @@ Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, b
 - [x] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time" (done: only visible time counts, capped at 60 s)
 - [x] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
 
+**Status:** done 2026-12-01 on `feat/m4b` (not merged, not pushed). 740 tests, ~99.6% line coverage (domain, db,
+importers). Settings tests were written first by the `test-writer` subagent from the spec (red before the
+implementation); stats, deferred fixes and the undo window were tested alongside the code. Settings is a lazy chunk.
+Not done: the iPhone manual checks below; `npm run test:hooks` (test-writer guard) is not in CI.
+
+- Flaky test, 2026-12-01: `MergeScreen` "is never stuck when the merge would now hide a word the preview did not
+  list" failed 3 of 30 runs alone. A race in the test, not in the screen: after `unconfirmed-hiding` the screen shows
+  the error, then (busy, actions disabled) replaces the preview after another read; the test read the old region's
+  text once. Fixed by waiting for the region's new content (same assertion). After the fix: 30/30 alone, 5/5 full
+  suite with coverage (all that fit in the 10-minute budget).
+
 Manual check on iPhone (installed Home Screen app), settings:
 
 - Settings buttons: Save at the bottom is ≥ 56 px and reachable one-handed; Reset to defaults and Back easy to hit; no zoom
