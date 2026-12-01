@@ -1,7 +1,17 @@
-// Settings screen (SPEC §5 "Settings"). M4b SKELETON: only the header and Back; the form, the
-// validation messages and the device-local note come with the implementation (TODO(M4b)).
-import { useId } from 'react';
+// Settings screen (SPEC §5 "Settings" → Form): four device-local study settings, validated in the
+// domain, saved with Save (or Enter). Back with unsaved changes asks "Discard changes?".
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import type { Repositories } from '../../db/repositories/index.ts';
+import {
+  DEFAULT_SETTINGS,
+  settingsToInput,
+  validateSettings,
+  type SettingsField,
+  type SettingsFieldError,
+  type SettingsInput,
+  type StudySettings,
+} from '../../domain/settings.ts';
+import { BIG_BUTTON } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 
 export interface SettingsScreenProps {
@@ -10,11 +20,264 @@ export interface SettingsScreenProps {
   readonly onClose: () => void;
 }
 
-export default function SettingsScreen({ onClose }: SettingsScreenProps) {
-  const titleId = useId();
+/** The form's values as typed (strings, so an empty or partial input is kept as is). */
+type FormValues = { readonly [F in SettingsField]: string };
+
+interface FieldSpec {
+  readonly field: SettingsField;
+  readonly label: string;
+  /** Help text or note shown under the input and linked with aria-describedby. */
+  readonly help?: string;
+}
+
+const FIELDS: readonly FieldSpec[] = [
+  { field: 'desiredRetention', label: 'Desired retention (%)' },
+  { field: 'newPerDay', label: 'New cards per day', help: '0 = no new cards' },
+  { field: 'maxReviewsPerDay', label: 'Maximum reviews per day', help: '0 = no reviews' },
+  {
+    field: 'cutoffHour',
+    label: 'Day cutoff hour',
+    help: "Changing this changes what counts as today: today's counts and limits restart at the new hour.",
+  },
+];
+
+const DEVICE_LOCAL =
+  'Saved on this device only — not in backups. Use the same values on every device.';
+const SAVE_FAILED = 'Settings could not be saved on this device. Try again.';
+const LOAD_FAILED = 'Your settings could not be read from this device. Showing the defaults.';
+
+function toValues(settings: StudySettings): FormValues {
+  const input = settingsToInput(settings);
+  return {
+    desiredRetention: String(input.desiredRetention),
+    newPerDay: String(input.newPerDay),
+    maxReviewsPerDay: String(input.maxReviewsPerDay),
+    cutoffHour: String(input.cutoffHour),
+  };
+}
+
+/** Empty → undefined (required, so invalid); anything else → its number (NaN if not one). */
+function toInput(values: FormValues): SettingsInput {
+  const parse = (text: string) => (text.trim() === '' ? undefined : Number(text));
+  return {
+    desiredRetention: parse(values.desiredRetention),
+    newPerDay: parse(values.newPerDay),
+    maxReviewsPerDay: parse(values.maxReviewsPerDay),
+    cutoffHour: parse(values.cutoffHour),
+  };
+}
+
+const sameValues = (a: FormValues, b: FormValues) =>
+  FIELDS.every(({ field }) => a[field] === b[field]);
+
+const errorText = ({ min, max }: SettingsFieldError) =>
+  `Must be a whole number from ${String(min)} to ${String(max)}.`;
+
+export default function SettingsScreen({ settings, onClose }: SettingsScreenProps) {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const dialogTitleId = `${id}-discard`;
+  /** The stored values, to tell unsaved changes; undefined while loading. */
+  const [stored, setStored] = useState<FormValues>();
+  const [values, setValues] = useState<FormValues>();
+  const [errors, setErrors] = useState<readonly SettingsFieldError[]>([]);
+  const [saveError, setSaveError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  /** Set once a save succeeded: the screen is leaving, Back must not close it a second time. */
+  const leavingRef = useRef(false);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+  const inputRefs = useRef(new Map<SettingsField, HTMLInputElement>());
+
+  useEffect(() => {
+    let active = true;
+    settings.get().then(
+      (current) => {
+        if (!active) return;
+        setStored(toValues(current));
+        setValues(toValues(current));
+      },
+      () => {
+        if (!active) return;
+        setLoadError(true);
+        setStored(toValues(DEFAULT_SETTINGS));
+        setValues(toValues(DEFAULT_SETTINGS));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [settings]);
+
+  useEffect(() => {
+    if (confirmingDiscard) keepEditingRef.current?.focus();
+  }, [confirmingDiscard]);
+
+  const dirty = stored !== undefined && values !== undefined && !sameValues(stored, values);
+
+  function back() {
+    if (leavingRef.current) return;
+    if (dirty) setConfirmingDiscard(true);
+    else onClose();
+  }
+
+  function keepEditing() {
+    setConfirmingDiscard(false);
+    backRef.current?.focus();
+  }
+
+  function onDialogKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      keepEditing();
+    }
+  }
+
+  async function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    if (values === undefined || saving || leavingRef.current) return;
+    setSaveError(false);
+    const input = toInput(values);
+    const valid = validateSettings(input);
+    if (!valid.ok) {
+      setErrors(valid.error);
+      const first = valid.error[0];
+      if (first) inputRefs.current.get(first.field)?.focus();
+      return;
+    }
+    setErrors([]);
+    setSaving(true);
+    try {
+      const result = await settings.save(input);
+      if (result.ok) {
+        leavingRef.current = true;
+        onClose();
+        return;
+      }
+      if (result.error.kind === 'invalid') {
+        setErrors(result.error.errors);
+      } else {
+        setSaveError(true);
+      }
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const errorFor = (field: SettingsField) => errors.find((e) => e.field === field);
+
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
-      <ScreenHeader title="Settings" titleId={titleId} onBack={onClose} />
+      <ScreenHeader title="Settings" titleId={titleId} onBack={back} backRef={backRef} />
+
+      {/* Outside the form: it does not depend on the stored values, so it shows while loading. */}
+      <p className="text-sm text-neutral-600 dark:text-neutral-300">{DEVICE_LOCAL}</p>
+
+      {values === undefined ? (
+        <p role="status">Loading…</p>
+      ) : (
+        <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-1 flex-col gap-5">
+          {loadError && (
+            <p role="alert" className="text-red-700 dark:text-red-400">
+              {LOAD_FAILED}
+            </p>
+          )}
+          {FIELDS.map(({ field, label, help }) => {
+            const inputId = `${id}-${field}`;
+            const helpId = `${inputId}-help`;
+            const errorId = `${inputId}-error`;
+            const error = errorFor(field);
+            const describedBy = [help && helpId, error && errorId].filter(Boolean).join(' ');
+            return (
+              <div key={field} className="flex flex-col gap-1">
+                <label htmlFor={inputId} className="font-medium">
+                  {label}
+                </label>
+                {/* text-base (16 px): iOS Safari zooms into smaller form controls on focus. */}
+                <input
+                  ref={(el) => {
+                    if (el) inputRefs.current.set(field, el);
+                    else inputRefs.current.delete(field);
+                  }}
+                  id={inputId}
+                  type="number"
+                  inputMode="numeric"
+                  step={1}
+                  value={values[field]}
+                  onChange={(e) => {
+                    setValues({ ...values, [field]: e.target.value });
+                  }}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={describedBy === '' ? undefined : describedBy}
+                  className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 bg-transparent px-3 text-base aria-invalid:border-red-700"
+                />
+                {help && (
+                  <p id={helpId} className="text-sm text-neutral-600 dark:text-neutral-300">
+                    {help}
+                  </p>
+                )}
+                {error && (
+                  <p id={errorId} className="text-sm font-medium text-red-700 dark:text-red-400">
+                    {errorText(error)}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+
+          <div className="mt-auto flex flex-col gap-3">
+            {saveError && (
+              <p role="alert" className="text-red-700 dark:text-red-400">
+                {SAVE_FAILED}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setValues(toValues(DEFAULT_SETTINGS));
+                setErrors([]);
+              }}
+              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+            >
+              Reset to defaults
+            </button>
+            <button type="submit" disabled={saving} className={`${BIG_BUTTON} bg-red-700`}>
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+
+      {confirmingDiscard && (
+        <div className="fixed inset-0 z-10 flex items-end justify-center bg-black/50 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby={dialogTitleId}
+            onKeyDown={onDialogKeyDown}
+            className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-4 dark:bg-neutral-900"
+          >
+            <p id={dialogTitleId} className="text-lg font-semibold">
+              Discard changes?
+            </p>
+            <button type="button" onClick={onClose} className={`${BIG_BUTTON} bg-red-700`}>
+              Discard
+            </button>
+            <button
+              ref={keepEditingRef}
+              type="button"
+              onClick={keepEditing}
+              className="min-h-14 touch-manipulation rounded-xl border-2 border-neutral-500 text-lg font-semibold"
+            >
+              Keep editing
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

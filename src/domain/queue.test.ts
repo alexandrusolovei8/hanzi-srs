@@ -4,6 +4,7 @@ import { studyDay } from './day.ts';
 import {
   buildQueue,
   countNewIntroduced,
+  countReviewsDone,
   DEFAULT_QUEUE_SETTINGS,
   type QueueInput,
 } from './queue.ts';
@@ -173,5 +174,218 @@ describe('countNewIntroduced with merged duplicates', () => {
     expect(countNewIntroduced(logs, DAY, lookup)).toBe(2);
     // Without the lookup every card id stands for itself.
     expect(countNewIntroduced(logs, DAY)).toBe(3);
+  });
+});
+
+describe('buildQueue — maximum reviews per day (SPEC §5 "Settings")', () => {
+  const withMax = (maxReviewsPerDay: number) => ({ ...DEFAULT_QUEUE_SETTINGS, maxReviewsPerDay });
+  const reviewsDue = (n: number) =>
+    Array.from({ length: n }, (_, i) => card(CardState.Review, NOW - (i + 1) * HOUR));
+
+  it('queues at most the limit of Review-state cards and says the limit was reached', () => {
+    // SPEC §5 Settings: cap on Review-state cards per study day.
+    const result = queue(reviewsDue(3), { settings: withMax(2) });
+    expect(result.counts.review).toBe(2);
+    expect(result.cards).toHaveLength(2);
+    expect(result.reviewLimitReached).toBe(2);
+  });
+
+  it('subtracts the reviews already done today', () => {
+    // SPEC §5 Settings: counts the cards rated in the study day whose pre-review state was Review.
+    const result = queue(reviewsDue(3), { settings: withMax(3), reviewsDoneToday: 1 });
+    expect(result.counts.review).toBe(2);
+    expect(result.reviewLimitReached).toBe(3);
+  });
+
+  it('queues no more Review-state cards once the limit is reached', () => {
+    // SPEC §5 Settings: "When it is reached, no more Review-state cards are queued that day".
+    const result = queue(reviewsDue(2), { settings: withMax(2), reviewsDoneToday: 2 });
+    expect(result.cards).toEqual([]);
+    expect(result.reviewLimitReached).toBe(2);
+    expect(queue(reviewsDue(2), { settings: withMax(2), reviewsDoneToday: 5 }).cards).toEqual([]);
+  });
+
+  it('does not affect learning, relearning and new cards', () => {
+    // SPEC §5 Settings: "learning, relearning and new cards are not affected".
+    const learning = card(CardState.Learning, NOW - MINUTE);
+    const relearning = card(CardState.Relearning, NOW - 2 * MINUTE);
+    const fresh = [card(CardState.New, NOW), card(CardState.New, NOW)];
+    const result = queue([...reviewsDue(3), learning, relearning, ...fresh], {
+      settings: withMax(1),
+      reviewsDoneToday: 1,
+    });
+    expect(result.counts).toEqual({ learning: 2, review: 0, new: 2 });
+    expect(ids(result.cards).sort()).toEqual(ids([learning, relearning, ...fresh]).sort());
+    expect(result.reviewLimitReached).toBe(1);
+  });
+
+  it('0 = no review cards', () => {
+    // SPEC §5 Settings: "integer 0–9999 (0 = no review cards)".
+    const fresh = card(CardState.New, NOW);
+    const result = queue([...reviewsDue(2), fresh], { settings: withMax(0) });
+    expect(ids(result.cards)).toEqual([fresh.id]);
+    expect(result.counts.review).toBe(0);
+    expect(result.reviewLimitReached).toBe(0);
+  });
+
+  it('reviewLimitReached is unset when no review card due today is held back', () => {
+    // SPEC §5 Settings: the message shows "whenever review cards due today are held back".
+    expect(queue(reviewsDue(3), { settings: withMax(3) }).reviewLimitReached).toBeUndefined();
+    expect(
+      queue(reviewsDue(2), { settings: withMax(3), reviewsDoneToday: 1 }).reviewLimitReached,
+    ).toBeUndefined();
+    // Limit used up, but nothing due today is waiting: nothing is held back.
+    const tomorrow = card(CardState.Review, DAY.end);
+    const fresh = card(CardState.New, NOW);
+    const result = queue([tomorrow, fresh], { settings: withMax(2), reviewsDoneToday: 2 });
+    expect(ids(result.cards)).toEqual([fresh.id]);
+    expect(result.reviewLimitReached).toBeUndefined();
+    expect(queue([], { settings: withMax(0) }).reviewLimitReached).toBeUndefined();
+  });
+});
+
+describe('buildQueue — the review limit keeps the earliest-due cards (SPEC §5 "Settings")', () => {
+  const withMax = (maxReviewsPerDay: number) => ({ ...DEFAULT_QUEUE_SETTINGS, maxReviewsPerDay });
+
+  it('keeps the review cards due earliest, in the usual order', () => {
+    // SPEC §5 Settings: "When the limit cuts the due review cards, the ones kept are those due
+    // earliest (the queue's usual order)".
+    const laterToday = card(CardState.Review, NOW + 3 * HOUR);
+    const oneHourAgo = card(CardState.Review, NOW - HOUR);
+    const threeDaysAgo = card(CardState.Review, NOW - 3 * 24 * HOUR);
+    const yesterday = card(CardState.Review, NOW - 24 * HOUR);
+    const tonight = card(CardState.Review, DAY.end - MINUTE);
+    const result = queue([laterToday, oneHourAgo, tonight, threeDaysAgo, yesterday], {
+      settings: withMax(3),
+    });
+    expect(ids(result.cards)).toEqual([threeDaysAgo.id, yesterday.id, oneHourAgo.id]);
+    expect(result.reviewLimitReached).toBe(3);
+  });
+
+  it('with reviews already done today, the remaining slots go to the earliest due', () => {
+    // SPEC §5 Settings: the kept ones are those due earliest.
+    const a = card(CardState.Review, NOW - 2 * HOUR);
+    const b = card(CardState.Review, NOW - 5 * HOUR);
+    const c = card(CardState.Review, NOW + HOUR);
+    const d = card(CardState.Review, NOW - 10 * HOUR);
+    const result = queue([a, b, c, d], { settings: withMax(4), reviewsDoneToday: 2 });
+    expect(ids(result.cards)).toEqual([d.id, b.id]);
+  });
+});
+
+describe('buildQueue — tie-break dueAt, then createdAt, then id (SPEC §5 "Settings")', () => {
+  const withMax = (maxReviewsPerDay: number) => ({ ...DEFAULT_QUEUE_SETTINGS, maxReviewsPerDay });
+
+  it('review cards with equal dueAt and equal createdAt are ordered by id', () => {
+    // SPEC §5 Settings: "The queue orders cards by `dueAt`, then `createdAt`, then `id`".
+    const due = NOW - HOUR;
+    const rC = card(CardState.Review, due, { createdAt: 7, id: 'r-c' });
+    const rA = card(CardState.Review, due, { createdAt: 7, id: 'r-a' });
+    const rB = card(CardState.Review, due, { createdAt: 7, id: 'r-b' });
+    expect(ids(queue([rC, rA, rB]).cards)).toEqual(['r-a', 'r-b', 'r-c']);
+    expect(ids(queue([rB, rC, rA]).cards)).toEqual(['r-a', 'r-b', 'r-c']);
+  });
+
+  it('learning cards with equal dueAt and equal createdAt are ordered by id', () => {
+    // SPEC §5 Settings: "The queue orders cards by `dueAt`, then `createdAt`, then `id`".
+    const due = NOW - MINUTE;
+    const lB = card(CardState.Learning, due, { createdAt: 3, id: 'l-b' });
+    const lA = card(CardState.Relearning, due, { createdAt: 3, id: 'l-a' });
+    expect(ids(queue([lB, lA]).cards)).toEqual(['l-a', 'l-b']);
+    expect(ids(queue([lA, lB]).cards)).toEqual(['l-a', 'l-b']);
+  });
+
+  it('dueAt wins over createdAt and id; createdAt wins over id', () => {
+    // SPEC §5 Settings: order by `dueAt`, then `createdAt`, then `id`.
+    const early = card(CardState.Review, NOW - 2 * HOUR, { createdAt: 99, id: 'z' });
+    const oldZ = card(CardState.Review, NOW - HOUR, { createdAt: 1, id: 'y' });
+    const newA = card(CardState.Review, NOW - HOUR, { createdAt: 2, id: 'a' });
+    expect(ids(queue([newA, oldZ, early]).cards)).toEqual(['z', 'y', 'a']);
+  });
+
+  it('when the review limit cuts cards with equal dueAt and createdAt, the smaller id is kept', () => {
+    // SPEC §5 Settings: "The queue orders cards by `dueAt`, then `createdAt`, then `id`, so the
+    // cut is deterministic".
+    const due = NOW - HOUR;
+    const rB = card(CardState.Review, due, { createdAt: 4, id: 'r-b' });
+    const rA = card(CardState.Review, due, { createdAt: 4, id: 'r-a' });
+    const rC = card(CardState.Review, due, { createdAt: 4, id: 'r-c' });
+    for (const order of [
+      [rB, rA, rC],
+      [rC, rB, rA],
+      [rA, rC, rB],
+    ]) {
+      const one = queue(order, { settings: withMax(1) });
+      expect(ids(one.cards)).toEqual(['r-a']);
+      expect(one.reviewLimitReached).toBe(1);
+      expect(ids(queue(order, { settings: withMax(2) }).cards)).toEqual(['r-a', 'r-b']);
+    }
+  });
+
+  it('when the review limit cuts cards with equal dueAt, the older createdAt is kept', () => {
+    // SPEC §5 Settings: ties on `dueAt` are broken by `createdAt` before `id`.
+    const due = NOW - HOUR;
+    const newer = card(CardState.Review, due, { createdAt: 9, id: 'a' });
+    const older = card(CardState.Review, due, { createdAt: 8, id: 'b' });
+    expect(ids(queue([newer, older], { settings: withMax(1) }).cards)).toEqual(['b']);
+  });
+
+  it('with reviews already done today, equal dueAt and createdAt still keep the smaller id', () => {
+    // SPEC §5 Settings: deterministic cut by `dueAt`, `createdAt`, `id`.
+    const due = NOW - HOUR;
+    const rB = card(CardState.Review, due, { createdAt: 4, id: 'r-b' });
+    const rA = card(CardState.Review, due, { createdAt: 4, id: 'r-a' });
+    const result = queue([rB, rA], { settings: withMax(3), reviewsDoneToday: 2 });
+    expect(ids(result.cards)).toEqual(['r-a']);
+  });
+});
+
+describe('countReviewsDone (SPEC §5 "Settings": maximum reviews per day)', () => {
+  it('counts each card whose pre-review state was Review, inside the study day, once', () => {
+    const deps = fakeDeps();
+    const a = card(CardState.Review, NOW);
+    const b = card(CardState.Review, NOW);
+    const fresh = card(CardState.New, NOW);
+    const learning = card(CardState.Learning, NOW);
+    const relearning = card(CardState.Relearning, NOW);
+    const logs = [
+      makeReviewLog(deps, a, { reviewedAt: DAY.start }), // counts
+      makeReviewLog(deps, a, { reviewedAt: DAY.start + MINUTE }), // same card again: once
+      makeReviewLog(deps, b, { reviewedAt: DAY.end - 1 }), // last ms of the day: counts
+      makeReviewLog(deps, b, { reviewedAt: DAY.start - 1 }), // yesterday: ignored
+      makeReviewLog(deps, b, { reviewedAt: DAY.end }), // next study day: ignored
+      makeReviewLog(deps, fresh, { reviewedAt: NOW }), // was New: not a review
+      makeReviewLog(deps, learning, { reviewedAt: NOW }), // was Learning: not a review
+      makeReviewLog(deps, relearning, { reviewedAt: NOW }), // was Relearning: not a review
+    ];
+    expect(countReviewsDone(logs, DAY)).toBe(2);
+    expect(countReviewsDone([], DAY)).toBe(0);
+  });
+
+  it('a card rated Again (Review → Relearning) and rated again counts once', () => {
+    const deps = fakeDeps();
+    const lapsed = card(CardState.Review, NOW);
+    const logs = [
+      makeReviewLog(deps, lapsed, { reviewedAt: NOW }),
+      makeReviewLog(deps, { ...lapsed, state: CardState.Relearning }, { reviewedAt: NOW + MINUTE }),
+    ];
+    expect(countReviewsDone(logs, DAY)).toBe(1);
+  });
+
+  it('counts per word and kind: inactive duplicates known to the lookup count once', () => {
+    // SPEC §5 Settings: "counts the cards (per word and kind, cardGroupKey)".
+    const deps = fakeDeps();
+    const mine = card(CardState.Review, NOW, { wordId: 'w1', kind: 'recognition' });
+    const theirs = card(CardState.Review, NOW, {
+      wordId: 'w1',
+      kind: 'recognition',
+      deletedAt: NOW,
+    });
+    const other = card(CardState.Review, NOW, { wordId: 'w1', kind: 'production' });
+    const logs = [mine, theirs, other].map((c) => makeReviewLog(deps, c, { reviewedAt: NOW }));
+    const lookup = new Map([mine, theirs, other].map((c) => [c.id, c]));
+    expect(countReviewsDone(logs, DAY, lookup)).toBe(2);
+    // Without the lookup every card id stands for itself.
+    expect(countReviewsDone(logs, DAY)).toBe(3);
   });
 });

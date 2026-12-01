@@ -4,8 +4,9 @@ import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
 import type { SaveBarrier } from '../review/saveBarrier.ts';
+import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
-export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge';
+export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge' | 'settings';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
@@ -156,6 +157,11 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
                   {counts.new} new · {counts.learning} learning · {counts.review} to review
                 </p>
               )}
+              {overview.queue.reviewLimitReached !== undefined && (
+                <p className="font-medium">
+                  {reviewLimitMessage(overview.queue.reviewLimitReached)}
+                </p>
+              )}
             </>
           ) : (
             <p>Loading…</p>
@@ -203,6 +209,15 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           }}
           share={share}
         />
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('settings');
+          }}
+          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+        >
+          Settings
+        </button>
       </div>
     </div>
   );

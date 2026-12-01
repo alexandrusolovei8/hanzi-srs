@@ -335,6 +335,48 @@ describe('ReviewScreen — end of the queue', () => {
   });
 });
 
+describe('ReviewScreen — daily review limit (SPEC §5 "Settings")', () => {
+  it('the done state says the limit was reached when review cards are held back', async () => {
+    // SPEC §5 Settings: "The review screen's done state ... say[s] 'Daily review limit reached
+    // (N). Change it in Settings' whenever review cards due today are held back by the limit".
+    const { repos, deps, db } = await setup();
+    const card = (await repos.cards.listActive()).find((c) => c.kind === 'recognition');
+    if (!card) throw new Error('setup');
+    await db.cards.update(card.id, {
+      state: CardState.Review,
+      dueAt: deps.clock.now() - 24 * 60 * MINUTE,
+      lastReviewAt: deps.clock.now() - 11 * 24 * 60 * MINUTE,
+      stability: 10,
+      difficulty: 5,
+      scheduledDays: 10,
+      reps: 3,
+    } satisfies Partial<Card>);
+    // 0 = no review cards; no new cards either, so the queue is empty.
+    unwrap(
+      await repos.settings.save({
+        desiredRetention: 90,
+        newPerDay: 0,
+        maxReviewsPerDay: 0,
+        cutoffHour: 4,
+      }),
+    );
+    renderScreen(repos, deps.clock);
+    expect(
+      await screen.findByText(/Daily review limit reached \(0\)\. Change it in Settings/u),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show answer' })).not.toBeInTheDocument();
+  });
+
+  it('the done state says nothing about the limit when nothing is held back', async () => {
+    const { repos, deps } = await setup([]);
+    renderScreen(repos, deps.clock);
+    expect(
+      await screen.findByRole('heading', { name: 'Nothing to review right now' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Daily review limit reached/u)).not.toBeInTheDocument();
+  });
+});
+
 describe('ReviewScreen — resuming', () => {
   it('reopening the app mid-session resumes the same session with the next card', async () => {
     const ctx = await setup([word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')]);

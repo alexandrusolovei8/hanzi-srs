@@ -16,6 +16,7 @@ const ReviewScreen = lazy(() => import('./features/review/ReviewScreen.tsx'));
 const RestoreScreen = lazy(() => import('./features/backup/RestoreScreen.tsx'));
 const MergeScreen = lazy(() => import('./features/backup/MergeScreen.tsx'));
 const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
+const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen.tsx'));
 
 type Screen = 'home' | HomeTarget;
 
@@ -106,6 +107,7 @@ export function App({
         {screen === 'merge' && (
           <MergeScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} share={share} />
         )}
+        {screen === 'settings' && <SettingsScreen settings={repos.settings} onClose={goHome} />}
         {screen === 'practice' && (
           <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
         )}

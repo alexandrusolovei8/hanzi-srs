@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { CardState } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import type { Repositories } from '../../db/repositories/index.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
@@ -162,5 +163,54 @@ describe('HomeScreen — topic selector', () => {
 
     await user.selectOptions(await topicSelect(), 'HSK 1');
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+  });
+});
+
+describe('HomeScreen — daily review limit (SPEC §5 "Settings")', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const LIMIT_MESSAGE = /Daily review limit reached \(1\)\. Change it in Settings/u;
+
+  /** Two words whose recognition cards are Review-state cards due since yesterday. */
+  async function twoReviewsDue(ctx: ReturnType<typeof setupRepos>) {
+    await importDeck(ctx.repos, 'HSK 1', '一', '二');
+    const now = ctx.deps.clock.now();
+    const cards = (await ctx.repos.cards.listActive())
+      .filter((c) => c.kind === 'recognition')
+      .map((c) => ({
+        ...c,
+        state: CardState.Review,
+        dueAt: now - DAY_MS,
+        lastReviewAt: now - 11 * DAY_MS,
+        stability: 10,
+        difficulty: 5,
+        scheduledDays: 10,
+        reps: 3,
+      }));
+    await ctx.db.cards.bulkPut(cards);
+  }
+
+  it('says the limit was reached when review cards due today are held back', async () => {
+    // SPEC §5 Settings: home says "Daily review limit reached (N). Change it in Settings".
+    const ctx = setupRepos();
+    await twoReviewsDue(ctx);
+    unwrap(
+      await ctx.repos.settings.save({
+        desiredRetention: 90,
+        newPerDay: 20,
+        maxReviewsPerDay: 1,
+        cutoffHour: 4,
+      }),
+    );
+    renderHome(ctx);
+    expect(await screen.findByText(LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText('1 card due')).toBeInTheDocument();
+  });
+
+  it('says nothing about the limit when no review card is held back', async () => {
+    const ctx = setupRepos();
+    await twoReviewsDue(ctx);
+    renderHome(ctx);
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+    expect(screen.queryByText(/Daily review limit reached/u)).not.toBeInTheDocument();
   });
 });

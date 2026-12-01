@@ -1,17 +1,13 @@
 import type { Card, CardLookup, Grade, ReviewLog } from '../../domain/card.ts';
 import type { Deck } from '../../domain/deck.ts';
-import {
-  DEFAULT_CUTOFF_HOUR,
-  studyDay,
-  type DaySettings,
-  type StudyDay,
-} from '../../domain/day.ts';
+import { studyDay, type DaySettings, type StudyDay } from '../../domain/day.ts';
 import { isDeleted, type EntityDeps } from '../../domain/entity.ts';
 import type { ReviewSession } from '../../domain/meta.ts';
 import type { Word } from '../../domain/word.ts';
 import {
   buildQueue,
   countNewIntroduced,
+  countReviewsDone,
   DEFAULT_QUEUE_SETTINGS,
   type QueueSettings,
   type ReviewQueue,
@@ -21,6 +17,7 @@ import { queueCandidates } from '../../domain/production.ts';
 import { rateCard, type Scheduler } from '../../domain/scheduler.ts';
 import { summarizeSession, type SessionSummary } from '../../domain/session.ts';
 import type { PendingRating } from '../../domain/pending.ts';
+import { readStoredSettings, type StudySettings } from '../../domain/settings.ts';
 import { reviewedToday, type ReviewedToday } from '../../domain/stats.ts';
 import type { HanziDb } from '../database.ts';
 import type { RepoError } from './errors.ts';
@@ -42,6 +39,8 @@ export interface ReviewState {
   /** The first card of the queue with its word; undefined when the queue is empty. */
   readonly current: ReviewItem | undefined;
   readonly summary: SessionSummary;
+  /** The study settings the queue was built with (the review screen's scheduler uses them). */
+  readonly settings: StudySettings;
 }
 
 export interface ReviewOverview {
@@ -79,11 +78,29 @@ class AbortRating extends Error {
 export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
   const meta = createMetaRepository(db);
 
+  /** The study settings stored on this device (SPEC §5 "Settings"), defaults for what is missing. */
+  async function studySettings(): Promise<StudySettings> {
+    return readStoredSettings(await meta.get('settings'));
+  }
+
+  /**
+   * The day settings: the stored cutoff hour in the browser's time zone (`defaultTimeZone`). The
+   * legacy `daySettings` meta key is not read.
+   */
   async function daySettings(defaultTimeZone: string): Promise<DaySettings> {
+    return { timeZone: defaultTimeZone, cutoffHour: (await studySettings()).cutoffHour };
+  }
+
+  /** What the queue needs: explicit settings (tests) win over the stored ones. */
+  function queueSettings(
+    stored: StudySettings,
+    explicit: QueueSettings | undefined,
+  ): QueueSettings {
     return (
-      (await meta.get('daySettings')) ?? {
-        timeZone: defaultTimeZone,
-        cutoffHour: DEFAULT_CUTOFF_HOUR,
+      explicit ?? {
+        ...DEFAULT_QUEUE_SETTINGS,
+        newPerDay: stored.newPerDay,
+        maxReviewsPerDay: stored.maxReviewsPerDay,
       }
     );
   }
@@ -140,6 +157,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       now,
       day,
       newIntroducedToday: countNewIntroduced(todayLogs, day, lookup),
+      reviewsDoneToday: countReviewsDone(todayLogs, day, lookup),
       settings,
     });
     const first = queue.cards[0];
@@ -157,19 +175,25 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     /** Loads (or starts / resumes) today's session and the current queue, in one transaction. */
     async load(
       defaultTimeZone: string,
-      settings: QueueSettings = DEFAULT_QUEUE_SETTINGS,
+      settings?: QueueSettings,
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- TODO(M4b): stub
       _options: ReviewReadOptions = {},
     ): Promise<ReviewState> {
       const tables = [db.decks, db.words, db.cards, db.reviewLogs, db.meta];
       return db.transaction('rw', tables, async () => {
         const now = deps.clock.now();
-        const day = studyDay(now, await daySettings(defaultTimeZone));
+        const stored = await studySettings();
+        const day = studyDay(now, { timeZone: defaultTimeZone, cutoffHour: stored.cutoffHour });
         const session = await currentSession(day, now);
         const topic = await readTopic(db, { clearStale: true });
-        const { queue, current, todayLogs, lookup } = await readQueue(now, day, settings, topic);
+        const { queue, current, todayLogs, lookup } = await readQueue(
+          now,
+          day,
+          queueSettings(stored, settings),
+          topic,
+        );
         const summary = summarizeSession(sinceStart(todayLogs, session), lookup);
-        return { day, topic, session, queue, current, summary };
+        return { day, topic, session, queue, current, summary, settings: stored };
       });
     },
 
@@ -179,18 +203,24 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
      */
     async peek(
       defaultTimeZone: string,
-      settings: QueueSettings = DEFAULT_QUEUE_SETTINGS,
+      settings?: QueueSettings,
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- TODO(M4b): stub
       _options: ReviewReadOptions = {},
     ): Promise<ReviewOverview> {
       const tables = [db.decks, db.words, db.cards, db.reviewLogs, db.meta];
       return db.transaction('r', tables, async () => {
         const now = deps.clock.now();
-        const day = studyDay(now, await daySettings(defaultTimeZone));
+        const study = await studySettings();
+        const day = studyDay(now, { timeZone: defaultTimeZone, cutoffHour: study.cutoffHour });
         const stored = await meta.get('session');
         // Read-only: a stale topic reads as "All decks" here and is cleared by the next load.
         const topic = await readTopic(db, { clearStale: false });
-        const { queue, todayLogs, lookup } = await readQueue(now, day, settings, topic);
+        const { queue, todayLogs, lookup } = await readQueue(
+          now,
+          day,
+          queueSettings(study, settings),
+          topic,
+        );
         const inProgress = inDay(stored, day) && sinceStart(todayLogs, stored).length > 0;
         return {
           topic,

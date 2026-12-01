@@ -213,6 +213,15 @@ Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, b
 - [ ] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
 - [ ] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
 
+Manual check on iPhone (installed Home Screen app), settings:
+
+- Settings buttons: Save at the bottom is ≥ 56 px and reachable one-handed; Reset to defaults and Back easy to hit; no zoom
+  when a number field gets the focus; the numeric keypad opens — unverified
+- "Discard changes?" with a hardware keyboard: the focus starts on "Keep editing", Escape keeps editing, the focus goes
+  back to Back — unverified
+- "Discard changes?" with VoiceOver: announced as an alert with its title, the focus lands on "Keep editing", swiping does
+  not leave the dialog; field help and error messages are read with each field — unverified
+
 **Option A, not chosen (2026-12-01): persistent undo.** An append-only `reviewUndos` table (compensating event per
 undone ReviewLog, new UUID, never rewriting the log), the card restored from the log's pre-review snapshot
 (`reps − 1`, `lapses − 1` after Again on Review) and a `Card.undoneAt` field so the merge's FSRS order becomes "latest

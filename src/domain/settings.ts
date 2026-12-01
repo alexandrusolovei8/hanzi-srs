@@ -1,8 +1,7 @@
 // Study settings (SPEC §5 "Settings"): device-local, stored in `meta` under `settings`, never in
 // backups or merges. Pure: validation and reading a stored value field by field.
-// M4b SKELETON: validation and reading are stubs; see the TODO(M4b) markers.
 import type { Result } from './result.ts';
-import { ok } from './result.ts';
+import { err, ok } from './result.ts';
 
 export interface StudySettings {
   /** FSRS target recall probability, 0.70–0.99 (shown as an integer percent). */
@@ -41,33 +40,69 @@ export interface SettingsFieldError {
   readonly max: number;
 }
 
+const FIELDS: readonly SettingsField[] = [
+  'desiredRetention',
+  'newPerDay',
+  'maxReviewsPerDay',
+  'cutoffHour',
+];
+
+function inLimits(value: unknown, field: SettingsField): value is number {
+  const { min, max } = SETTINGS_LIMITS[field];
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
 /**
  * Validates a form submission. Desired retention comes in as a percent (90) and is returned as a
- * fraction (0.9). All fields must be finite integers within SETTINGS_LIMITS; one error per field.
+ * fraction (0.9). All fields must be finite integers within SETTINGS_LIMITS; one error per invalid
+ * field, in the order of the form.
  */
 export function validateSettings(
   input: SettingsInput,
 ): Result<StudySettings, readonly SettingsFieldError[]> {
-  // TODO(M4b): real validation. Stub: accepts anything, missing fields take the default.
+  const errors = FIELDS.filter((field) => !inLimits(input[field], field)).map((field) => ({
+    field,
+    ...SETTINGS_LIMITS[field],
+  }));
+  if (errors.length > 0) return err(errors);
+  // Every field passed inLimits, so none is undefined.
+  const value = (field: SettingsField) => input[field] as number;
   return ok({
-    desiredRetention:
-      input.desiredRetention === undefined
-        ? DEFAULT_SETTINGS.desiredRetention
-        : input.desiredRetention / 100,
-    newPerDay: input.newPerDay ?? DEFAULT_SETTINGS.newPerDay,
-    maxReviewsPerDay: input.maxReviewsPerDay ?? DEFAULT_SETTINGS.maxReviewsPerDay,
-    cutoffHour: input.cutoffHour ?? DEFAULT_SETTINGS.cutoffHour,
+    desiredRetention: value('desiredRetention') / 100,
+    newPerDay: value('newPerDay'),
+    maxReviewsPerDay: value('maxReviewsPerDay'),
+    cutoffHour: value('cutoffHour'),
   });
+}
+
+/** A stored fraction as a whole percent, or undefined unless `x * 100` is within 1e-9 of one. */
+function storedPercent(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const percent = Math.round(value * 100);
+  return Math.abs(value * 100 - percent) <= 1e-9 ? percent : undefined;
 }
 
 /**
  * Reads a stored value field by field: every missing or invalid field falls back to its default
- * (damaged data, older format). Never fails.
+ * (damaged data, older format). Desired retention must be a whole percent and is read normalized
+ * (`round(x * 100) / 100`). Never fails.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- TODO(M4b): stub
-export function readStoredSettings(_stored: unknown): StudySettings {
-  // TODO(M4b): read valid fields. Stub: always the defaults (the M4a behavior).
-  return DEFAULT_SETTINGS;
+export function readStoredSettings(stored: unknown): StudySettings {
+  const record: Readonly<Record<string, unknown>> =
+    typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {};
+  const percent = storedPercent(record.desiredRetention);
+  const integer = (field: Exclude<SettingsField, 'desiredRetention'>) => {
+    const value = record[field];
+    return inLimits(value, field) ? value : DEFAULT_SETTINGS[field];
+  };
+  return {
+    desiredRetention: inLimits(percent, 'desiredRetention')
+      ? percent / 100
+      : DEFAULT_SETTINGS.desiredRetention,
+    newPerDay: integer('newPerDay'),
+    maxReviewsPerDay: integer('maxReviewsPerDay'),
+    cutoffHour: integer('cutoffHour'),
+  };
 }
 
 /** The form's initial values: desired retention as an integer percent. */

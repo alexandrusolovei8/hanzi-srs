@@ -14,10 +14,7 @@ export interface QueueSettings {
    * (Anki's "learn ahead limit"; same 20-minute default).
    */
   readonly learnAheadMs: number;
-  /**
-   * Review-state cards per study day, across all decks (SPEC §5 "Settings").
-   * TODO(M4b): not applied yet by buildQueue.
-   */
+  /** Review-state cards per study day, across all decks (SPEC §5 "Settings"). */
   readonly maxReviewsPerDay: number;
 }
 
@@ -51,18 +48,21 @@ export interface ReviewQueue {
   readonly waitUntil?: number;
   /**
    * Set (to the limit) when Review-state cards due today are held back by maxReviewsPerDay:
-   * "Daily review limit reached (N). Change it in Settings". TODO(M4b): never set yet.
+   * "Daily review limit reached (N). Change it in Settings".
    */
   readonly reviewLimitReached?: number;
 }
 
 const isLearning = (c: Card) => c.state === CardState.Learning || c.state === CardState.Relearning;
-const byDue = (a: Card, b: Card) => a.dueAt - b.dueAt || a.createdAt - b.createdAt;
-const byCreated = (a: Card, b: Card) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
+const byId = (a: Card, b: Card) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** dueAt, then createdAt, then id: a total order, so the review limit cuts deterministically. */
+const byDue = (a: Card, b: Card) => a.dueAt - b.dueAt || a.createdAt - b.createdAt || byId(a, b);
+const byCreated = (a: Card, b: Card) => a.createdAt - b.createdAt || byId(a, b);
 
 /**
  * "Due today":
- * - review cards: due before the next day cutoff (a card due at 18:00 can be done in the morning);
+ * - review cards: due before the next day cutoff (a card due at 18:00 can be done in the morning),
+ *   up to the daily review limit, earliest due first;
  * - learning/relearning cards: by exact time (due at or before now; minute-level steps matter);
  * - new cards: up to the daily limit, oldest first.
  */
@@ -70,9 +70,12 @@ export function buildQueue(input: QueueInput): ReviewQueue {
   const { cards, now, day, settings } = input;
 
   const learningNow = cards.filter((c) => isLearning(c) && c.dueAt <= now).sort(byDue);
-  const reviews = cards
+  const dueReviews = cards
     .filter((c) => c.state === CardState.Review && c.dueAt < day.end)
     .sort(byDue);
+  const reviewsLeft = Math.max(0, settings.maxReviewsPerDay - (input.reviewsDoneToday ?? 0));
+  const reviews = dueReviews.slice(0, reviewsLeft);
+  const heldBack = dueReviews.length > reviews.length;
   const newLeft = Math.max(0, settings.newPerDay - input.newIntroducedToday);
   const fresh = cards
     .filter((c) => c.state === CardState.New)
@@ -95,9 +98,12 @@ export function buildQueue(input: QueueInput): ReviewQueue {
     new: queue.filter((c) => c.state === CardState.New).length,
   };
   const first = laterLearning[0];
-  return queue.length === 0 && first
-    ? { cards: queue, counts, waitUntil: first.dueAt }
-    : { cards: queue, counts };
+  return {
+    cards: queue,
+    counts,
+    ...(queue.length === 0 && first ? { waitUntil: first.dueAt } : {}),
+    ...(heldBack ? { reviewLimitReached: settings.maxReviewsPerDay } : {}),
+  };
 }
 
 function interleave(reviews: readonly Card[], fresh: readonly Card[], setting: number): Card[] {
@@ -114,6 +120,22 @@ function interleave(reviews: readonly Card[], fresh: readonly Card[], setting: n
   return out;
 }
 
+/** Cards (per word and kind) rated in `day` whose pre-review state was `state`. */
+function countRatedFrom(
+  state: CardState,
+  logs: readonly ReviewLog[],
+  day: StudyDay,
+  lookup: CardLookup,
+): number {
+  const keys = new Set<string>();
+  for (const log of logs) {
+    if (log.fsrs.state === state && log.reviewedAt >= day.start && log.reviewedAt < day.end) {
+      keys.add(logGroupKey(log, lookup));
+    }
+  }
+  return keys.size;
+}
+
 /**
  * New cards introduced in a study day, counted from the append-only ReviewLog (not from card
  * state, which changes): a log whose pre-review snapshot is New, one per card — per word and kind
@@ -124,30 +146,17 @@ export function countNewIntroduced(
   day: StudyDay,
   lookup: CardLookup = new Map(),
 ): number {
-  const keys = new Set<string>();
-  for (const log of logs) {
-    if (
-      log.fsrs.state === CardState.New &&
-      log.reviewedAt >= day.start &&
-      log.reviewedAt < day.end
-    ) {
-      keys.add(logGroupKey(log, lookup));
-    }
-  }
-  return keys.size;
+  return countRatedFrom(CardState.New, logs, day, lookup);
 }
 
 /**
  * Review-state cards rated in a study day, counted from the ReviewLog: a log whose pre-review
  * snapshot is Review, one per word and kind when the lookup knows the card.
  */
-/* eslint-disable @typescript-eslint/no-unused-vars -- TODO(M4b): stub */
 export function countReviewsDone(
-  _logs: readonly ReviewLog[],
-  _day: StudyDay,
-  _lookup: CardLookup = new Map(),
+  logs: readonly ReviewLog[],
+  day: StudyDay,
+  lookup: CardLookup = new Map(),
 ): number {
-  // TODO(M4b): count them. Stub: 0, so the limit never applies (the M4a behavior).
-  return 0;
+  return countRatedFrom(CardState.Review, logs, day, lookup);
 }
-/* eslint-enable @typescript-eslint/no-unused-vars */

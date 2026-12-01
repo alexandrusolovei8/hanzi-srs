@@ -10,6 +10,7 @@ import {
 import type { SessionSummary } from '../../domain/session.ts';
 import type { RepoError, Repositories, ReviewState } from '../../db/repositories/index.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
+import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
@@ -116,9 +117,12 @@ export default function ReviewScreen({
     };
   }, [review, timeZone, show]);
 
+  // The scheduler uses the desired retention from Settings, known once the queue has loaded.
+  const desiredRetention = state?.settings.desiredRetention;
   useEffect(() => {
     let active = true;
-    void schedulerFactory(DEFAULT_SCHEDULER_SETTINGS).then((result) => {
+    if (desiredRetention === undefined) return;
+    void schedulerFactory({ ...DEFAULT_SCHEDULER_SETTINGS, desiredRetention }).then((result) => {
       if (!active) return;
       if (result.ok) setScheduler(result.value);
       else setSchedulerFailed(true);
@@ -126,7 +130,7 @@ export default function ReviewScreen({
     return () => {
       active = false;
     };
-  }, [schedulerFactory]);
+  }, [schedulerFactory, desiredRetention]);
 
   // Only learning cards left: come back automatically when the next one is due.
   const waitUntil = state?.queue.waitUntil;
@@ -342,8 +346,11 @@ function EmptyQueue({
   readonly onHome: () => void;
   readonly onDone: () => void;
 }) {
-  const { waitUntil } = state.queue;
+  const { waitUntil, reviewLimitReached } = state.queue;
   const reviewed = state.summary.reviews > 0;
+  const limitNote = reviewLimitReached !== undefined && (
+    <p className="font-medium">{reviewLimitMessage(reviewLimitReached)}</p>
+  );
 
   if (waitUntil !== undefined) {
     const minutes = Math.max(1, Math.ceil((waitUntil - now) / 60_000));
@@ -351,6 +358,7 @@ function EmptyQueue({
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-1 flex-col justify-center gap-3 text-center">
           <h2 className="text-2xl font-bold">Only learning cards are left</h2>
+          {limitNote}
           <p>
             The next one is due in {minutes} min. Stay here and it will appear, or come back later.
           </p>
@@ -375,6 +383,7 @@ function EmptyQueue({
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-1 flex-col justify-center gap-3 text-center">
           <h2 className="text-2xl font-bold">Session complete</h2>
+          {limitNote}
           <Summary summary={state.summary} />
         </div>
         <button type="button" onClick={onDone} className={`${BIG_BUTTON} bg-red-700`}>
@@ -389,6 +398,7 @@ function EmptyQueue({
       <div className="flex flex-1 flex-col justify-center gap-3 text-center">
         <h2 className="text-2xl font-bold">Nothing to review right now</h2>
         <p>All cards are done for today. Come back tomorrow, or import more words.</p>
+        {limitNote}
       </div>
       <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-red-700`}>
         Home

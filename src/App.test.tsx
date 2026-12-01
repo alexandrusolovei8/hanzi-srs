@@ -2,7 +2,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
+import { createTsFsrsSchedulerFactory } from './domain/fsrs/tsFsrsScheduler.ts';
 import type { ImportCandidate } from './domain/importCandidate.ts';
+import type { SchedulerFactory } from './domain/scheduler.ts';
 import type { Repositories } from './db/repositories/index.ts';
 import { setupRepos, unwrap } from './db/test-utils/setup.ts';
 
@@ -120,6 +122,41 @@ describe('App navigation', () => {
     expect(await screen.findByText('1 card due')).toBeInTheDocument(); // nothing changed
   });
 
+  it('opens Settings from home and returns home', async () => {
+    // SPEC §5 Settings: "Settings screen, opened from home".
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Saved on this device only — not in backups. Use the same values on every device.',
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^‹/u }));
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('leaving Settings reloads home with the new values', async () => {
+    // SPEC §5 Settings: "Changes apply from the next queue load (leaving Settings reloads the
+    // screens)".
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '一', '二', '三');
+    const { user } = renderApp(ctx);
+    expect(await screen.findByText('3 cards due')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const field = await screen.findByLabelText(/New cards per day/u);
+    await user.clear(field);
+    await user.type(field, '1');
+    await user.keyboard('{Enter}');
+    await waitFor(async () => {
+      expect((await ctx.repos.settings.get()).newPerDay).toBe(1);
+    });
+
+    expect(await home()).toBeInTheDocument();
+    expect(await screen.findByText('1 card due')).toBeInTheDocument();
+  });
+
   it('opens review and returns home', async () => {
     const { user } = renderApp(setupRepos());
     await user.click(await screen.findByRole('button', { name: 'Start review' }));
@@ -222,6 +259,39 @@ describe('App review flow', () => {
     await rate(user, 'Easy');
     expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
     expect(screen.queryByText('你好')).not.toBeInTheDocument();
+  });
+
+  it('reviews with the desired retention from Settings', async () => {
+    // SPEC §5 FSRS alignment: "Desired retention from Settings (default 0.90)".
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    unwrap(
+      await ctx.repos.settings.save({
+        desiredRetention: 85,
+        newPerDay: 20,
+        maxReviewsPerDay: 200,
+        cutoffHour: 4,
+      }),
+    );
+    const real = createTsFsrsSchedulerFactory();
+    const schedulerFactory = vi.fn<SchedulerFactory>((settings) => real(settings));
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        schedulerFactory={schedulerFactory}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(schedulerFactory).toHaveBeenCalledWith(
+        expect.objectContaining({ desiredRetention: expect.closeTo(0.85, 10) as number }),
+      );
+    });
   });
 
   it('records a backup export from the home screen', async () => {

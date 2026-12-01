@@ -5,6 +5,7 @@ import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import { DEFAULT_QUEUE_SETTINGS } from '../../domain/queue.ts';
 import { err } from '../../domain/result.ts';
 import { DEFAULT_SCHEDULER_SETTINGS, type Scheduler } from '../../domain/scheduler.ts';
+import { DEFAULT_SETTINGS, settingsToInput, type SettingsInput } from '../../domain/settings.ts';
 import { fakeClock, sequentialIds } from '../../domain/test-utils/fakes.ts';
 import { makeCard, makeReviewLog } from '../../domain/test-utils/fixtures.ts';
 import { createRepositories } from './index.ts';
@@ -481,5 +482,187 @@ describe('ReviewRepository — logs of a duplicate card deactivated by a merge',
     // One new card used, one left: 谢谢's recognition card is still offered.
     expect(state.queue.counts.new).toBe(1);
     expect(state.summary).toMatchObject({ reviews: 2, cards: 1, newCards: 1 });
+  });
+});
+
+describe('ReviewRepository — stored study settings (SPEC §5 "Settings")', () => {
+  type App = ReturnType<typeof openApp>;
+
+  const input = (overrides: Partial<SettingsInput> = {}): SettingsInput => ({
+    ...settingsToInput(DEFAULT_SETTINGS),
+    ...overrides,
+  });
+
+  /** Puts the recognition cards of the given words (all words by default) in Review state. */
+  async function toReview(app: App, dueAt: number, hanzi?: readonly string[]) {
+    const words = await app.db.words.toArray();
+    const wordIds = new Set(
+      words.filter((w) => hanzi === undefined || hanzi.includes(w.hanzi)).map((w) => w.id),
+    );
+    const cards = (await app.repos.cards.listActive())
+      .filter((c) => c.kind === 'recognition' && wordIds.has(c.wordId))
+      .map((c) => ({
+        ...c,
+        state: CardState.Review,
+        dueAt,
+        lastReviewAt: dueAt - 10 * DAY_MS,
+        stability: 10,
+        difficulty: 5,
+        scheduledDays: 10,
+        reps: 3,
+      }));
+    await app.db.cards.bulkPut(cards);
+    return cards;
+  }
+
+  it('nothing stored: the default limits apply (20 new cards)', async () => {
+    // SPEC §5 Settings: "Nothing stored = all defaults".
+    const hanzi = Array.from({ length: 21 }, (_, i) => String.fromCodePoint(0x4e00 + i * 3));
+    const app = await appWithWords(...hanzi);
+    expect((await app.repos.review.load(TZ)).queue.counts.new).toBe(20);
+    expect((await app.repos.review.peek(TZ)).queue.counts.new).toBe(20);
+  });
+
+  it('load and peek apply the stored new cards per day', async () => {
+    // SPEC §5 Settings: "Changes apply from the next queue load".
+    const app = await appWithWords('一', '二', '三');
+    unwrap(await app.repos.settings.save(input({ newPerDay: 1 })));
+    expect((await app.repos.review.peek(TZ)).queue.counts.new).toBe(1);
+    expect((await app.repos.review.load(TZ)).queue.counts.new).toBe(1);
+
+    unwrap(await app.repos.settings.save(input({ newPerDay: 0 })));
+    expect((await app.repos.review.load(TZ)).queue.counts.new).toBe(0);
+  });
+
+  it('load and peek apply the stored maximum reviews per day', async () => {
+    // SPEC §5 Settings: cap on Review-state cards per study day; the message's N is the limit.
+    const app = await appWithWords('一', '二', '三');
+    await toReview(app, T0 - DAY_MS);
+    unwrap(await app.repos.settings.save(input({ maxReviewsPerDay: 2 })));
+
+    const state = await app.repos.review.load(TZ);
+    expect(state.queue.counts.review).toBe(2);
+    expect(state.queue.reviewLimitReached).toBe(2);
+    const overview = await app.repos.review.peek(TZ);
+    expect(overview.queue.counts.review).toBe(2);
+    expect(overview.queue.reviewLimitReached).toBe(2);
+
+    unwrap(await app.repos.settings.save(input({ maxReviewsPerDay: 0 })));
+    const none = await app.repos.review.load(TZ);
+    expect(none.queue.counts.review).toBe(0);
+    expect(none.queue.reviewLimitReached).toBe(0);
+  });
+
+  it('counts the reviews done today across all decks, not only the topic', async () => {
+    // SPEC §5 Settings: "across all decks (like the new-card limit)".
+    const app = openApp();
+    const hsk = unwrap(
+      await app.repos.imports.commit({ kind: 'new', name: 'HSK 1' }, [candidate('一')], {
+        updateChanged: false,
+      }),
+    );
+    const food = unwrap(
+      await app.repos.imports.commit({ kind: 'new', name: 'Food' }, [candidate('米')], {
+        updateChanged: false,
+      }),
+    );
+    const [yi] = await toReview(app, T0 + 30 * DAY_MS, ['一']); // reviewed today, not due again
+    await toReview(app, T0 - DAY_MS, ['米']);
+    if (!yi) throw new Error('setup');
+    await app.db.reviewLogs.add(
+      makeReviewLog(app.deps, { ...yi, dueAt: T0 - DAY_MS }, { reviewedAt: T0 - MINUTE }),
+    );
+    unwrap(await app.repos.settings.save(input({ maxReviewsPerDay: 1 })));
+
+    unwrap(await app.repos.topic.set(food.deckId));
+    const state = await app.repos.review.load(TZ);
+    expect(state.queue.counts.review).toBe(0);
+    expect(state.queue.reviewLimitReached).toBe(1);
+    expect((await app.repos.review.peek(TZ)).queue.reviewLimitReached).toBe(1);
+    expect(hsk.deckId).not.toBe(food.deckId);
+  });
+
+  it('counts an inactive duplicate (deactivated by a merge) once with its active card', async () => {
+    // SPEC §5 Settings: counts per word and kind (`cardGroupKey`).
+    const app = await appWithWords('一', '二', '三', '四');
+    const [yi] = await toReview(app, T0 + 30 * DAY_MS, ['一']);
+    await toReview(app, T0 - DAY_MS, ['二', '三', '四']);
+    if (!yi) throw new Error('setup');
+    const theirs = makeCard(app.deps, yi.wordId, 'recognition', {
+      id: 'theirs',
+      state: CardState.Review,
+      deletedAt: T0,
+    });
+    await app.db.cards.add(theirs);
+    await app.db.reviewLogs.bulkAdd([
+      makeReviewLog(app.deps, { ...yi, dueAt: T0 - DAY_MS }, { reviewedAt: T0 - 2 * MINUTE }),
+      makeReviewLog(app.deps, theirs, { id: 'their-log', reviewedAt: T0 - MINUTE }),
+    ]);
+    unwrap(await app.repos.settings.save(input({ maxReviewsPerDay: 3 })));
+
+    const state = await app.repos.review.load(TZ);
+    expect(state.queue.counts.review).toBe(2); // 3 − 1 done
+    expect(state.queue.reviewLimitReached).toBe(3);
+  });
+
+  it('learning and new cards are not held back by the review limit', async () => {
+    // SPEC §5 Settings: "learning, relearning and new cards are not affected".
+    const app = await appWithWords('一', '二');
+    await toReview(app, T0 - DAY_MS, ['一']);
+    unwrap(await app.repos.settings.save(input({ maxReviewsPerDay: 0 })));
+    const state = await app.repos.review.load(TZ);
+    expect(state.queue.counts).toEqual({ learning: 0, review: 0, new: 1 });
+    expect(state.current?.word.hanzi).toBe('二');
+  });
+
+  it('the stored cutoff hour moves the study day at once (browser time zone)', async () => {
+    // SPEC §5 Settings: "A new cutoff hour moves the current study day immediately"; the time zone
+    // is always the browser's (passed as defaultTimeZone).
+    const app = await appWithWords('你好');
+    expect((await app.repos.review.load(TZ)).day).toMatchObject({
+      key: '2026-03-02',
+      start: Date.UTC(2026, 2, 2, 3), // 04:00 Madrid
+    });
+
+    // 10:00 Madrid with an 11:00 cutoff: still the study day of 1 March.
+    unwrap(await app.repos.settings.save(input({ cutoffHour: 11 })));
+    expect((await app.repos.review.load(TZ)).day).toMatchObject({
+      key: '2026-03-01',
+      start: Date.UTC(2026, 2, 1, 10),
+      end: Date.UTC(2026, 2, 2, 10),
+    });
+
+    // Same cutoff, another browser time zone: 17:00 in Shanghai.
+    unwrap(await app.repos.settings.save(input({ cutoffHour: 0 })));
+    expect((await app.repos.review.load('Asia/Shanghai')).day).toMatchObject({
+      key: '2026-03-02',
+      start: Date.UTC(2026, 2, 1, 16),
+    });
+  });
+
+  it('a session that no longer started within the new study day ends', async () => {
+    // SPEC §5 Settings: "a review session that no longer started within the new study day ends,
+    // as on any day change".
+    const app = await appWithWords('你好', '谢谢');
+    const [card] = (await app.repos.review.load(TZ)).queue.cards; // session starts at 10:00
+    unwrap(await app.repos.review.rate(await scheduler(), card?.id ?? '', Grade.Easy, 1000));
+    app.deps.clock.advance(2 * 60 * MINUTE); // 12:00 Madrid
+    expect((await app.repos.review.peek(TZ)).sessionInProgress).toBe(true);
+
+    unwrap(await app.repos.settings.save(input({ cutoffHour: 11 }))); // today starts at 11:00
+    expect((await app.repos.review.peek(TZ)).sessionInProgress).toBe(false);
+    const state = await app.repos.review.load(TZ);
+    expect(state.session.startedAt).toBe(T0 + 2 * 60 * MINUTE);
+    expect(state.summary.reviews).toBe(0);
+  });
+
+  it('no longer reads the legacy daySettings key', async () => {
+    // SPEC §5 Settings: "The legacy `daySettings` meta key ... is no longer read".
+    const app = await appWithWords('你好');
+    await app.repos.meta.set('daySettings', { timeZone: 'Asia/Shanghai', cutoffHour: 0 });
+    expect((await app.repos.review.load(TZ)).day).toMatchObject({
+      key: '2026-03-02',
+      start: Date.UTC(2026, 2, 2, 3), // default cutoff 04:00, Madrid
+    });
   });
 });
