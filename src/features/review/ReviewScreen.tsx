@@ -58,6 +58,8 @@ function describeRateError(error: RepoError): string {
   switch (error.kind) {
     case 'not-found':
       return 'This card no longer exists. Showing the next one.';
+    case 'stale':
+      return STALE;
     case 'scheduler':
       return 'This card could not be scheduled. Try again, or skip it by going home.';
     default:
@@ -347,7 +349,7 @@ export default function ReviewScreen({
       try {
         result = await review.prepare(
           scheduler,
-          current.card.id,
+          current.card,
           grade,
           answerElapsed(timerRef.current, clock.now()),
         );
@@ -357,7 +359,9 @@ export default function ReviewScreen({
       }
       if (!result.ok) {
         setError(describeRateError(result.error));
-        if (result.error.kind === 'not-found') await reloadOrReport(LOAD_FAILED);
+        if (result.error.kind === 'not-found' || result.error.kind === 'stale') {
+          await reloadOrReport(LOAD_FAILED);
+        }
         return;
       }
       setPending({ rating: result.value, grade, status: 'waiting' });

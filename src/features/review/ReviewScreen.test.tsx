@@ -126,7 +126,7 @@ describe('ReviewScreen — one card', () => {
     await waitFor(() => {
       expect(rate).toHaveBeenCalledOnce();
     });
-    expect(rate).toHaveBeenCalledWith(expect.anything(), card?.id, grade, 4000);
+    expect(rate).toHaveBeenCalledWith(expect.anything(), card, grade, 4000);
     await waitFor(async () => {
       expect(await repos.reviewLogs.listByCard(card?.id ?? '')).toHaveLength(1);
     });
@@ -479,7 +479,7 @@ describe('ReviewScreen — double tap and answer time (SPEC §5 "Review session"
     await waitFor(() => {
       expect(rate).toHaveBeenCalledOnce();
     });
-    expect(rate).toHaveBeenCalledWith(expect.anything(), expect.any(String), Grade.Good, 5000);
+    expect(rate).toHaveBeenCalledWith(expect.anything(), expect.anything(), Grade.Good, 5000);
   });
 
   it('caps the answer time at 60 s', async () => {
@@ -698,6 +698,21 @@ describe('ReviewScreen — undo window (SPEC §5 "Review session")', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This card changed elsewhere; your rating was not saved.',
     );
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('a card rated elsewhere after it was shown is not rated again here', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock);
+    const [first] = await repos.cards.listActive();
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await revealed(user);
+    await db.cards.update(first?.id ?? '', { updatedAt: deps.clock.now() + 1 }); // another tab
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This card changed elsewhere; your rating was not saved.',
+    );
+    await sleep(50);
     expect(await db.reviewLogs.count()).toBe(0);
   });
 

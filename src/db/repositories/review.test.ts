@@ -746,7 +746,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
     const app = await appWithWords('你好');
     const card = present((await recognitionCards(app))[0]);
     const pending = unwrap(
-      await app.repos.review.prepare(await scheduler(), card.id, Grade.Good, 1500),
+      await app.repos.review.prepare(await scheduler(), card, Grade.Good, 1500),
     );
     expect(await app.db.reviewLogs.count()).toBe(0);
     expect(await app.db.cards.get(card.id)).toEqual(card);
@@ -764,8 +764,8 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
     const app = await appWithWords('你好');
     const card = present((await recognitionCards(app))[0]);
     const s = await scheduler();
-    const undone = unwrap(await app.repos.review.prepare(s, card.id, Grade.Again, 1));
-    const again = unwrap(await app.repos.review.prepare(s, card.id, Grade.Good, 1));
+    const undone = unwrap(await app.repos.review.prepare(s, card, Grade.Again, 1));
+    const again = unwrap(await app.repos.review.prepare(s, card, Grade.Good, 1));
     expect(await app.db.reviewLogs.count()).toBe(0);
     expect(again.log.id).not.toBe(undone.log.id);
     unwrap(await app.repos.review.commit(again));
@@ -775,9 +775,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
   it('commit refuses a card that changed since it was rated (stale) and writes nothing', async () => {
     const app = await appWithWords('你好');
     const card = present((await recognitionCards(app))[0]);
-    const pending = unwrap(
-      await app.repos.review.prepare(await scheduler(), card.id, Grade.Good, 1),
-    );
+    const pending = unwrap(await app.repos.review.prepare(await scheduler(), card, Grade.Good, 1));
     await app.db.cards.update(card.id, { updatedAt: T0 + 1 }); // e.g. another tab
     expect(await app.repos.review.commit(pending)).toEqual({
       ok: false,
@@ -792,15 +790,27 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
     });
   });
 
+  it('prepare refuses a card that changed since it was shown (stale) and rates nothing', async () => {
+    const app = await appWithWords('你好');
+    const shown = present((await recognitionCards(app))[0]);
+    await app.db.cards.update(shown.id, { updatedAt: T0 + 1 }); // rated in another tab meanwhile
+    expect(await app.repos.review.prepare(await scheduler(), shown, Grade.Good, 1)).toEqual({
+      ok: false,
+      error: { kind: 'stale', id: shown.id },
+    });
+  });
+
   it('prepare reports a missing card and a scheduler failure', async () => {
     const app = await appWithWords('你好');
     const card = present((await recognitionCards(app))[0]);
-    expect(await app.repos.review.prepare(await scheduler(), 'nope', Grade.Good, 1)).toEqual({
+    expect(
+      await app.repos.review.prepare(await scheduler(), { ...card, id: 'nope' }, Grade.Good, 1),
+    ).toEqual({
       ok: false,
       error: { kind: 'not-found', id: 'nope' },
     });
     const failing: Scheduler = { review: () => err({ kind: 'invalid-card', message: 'boom' }) };
-    expect(await app.repos.review.prepare(failing, card.id, Grade.Good, 1)).toMatchObject({
+    expect(await app.repos.review.prepare(failing, card, Grade.Good, 1)).toMatchObject({
       ok: false,
       error: { kind: 'scheduler' },
     });
@@ -809,9 +819,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
   it('the queue sees the card in its rated state: Again comes back after its 1-minute step', async () => {
     const app = await appWithWords('一', '二');
     const yi = present((await recognitionCards(app))[0]);
-    const pending = unwrap(
-      await app.repos.review.prepare(await scheduler(), yi.id, Grade.Again, 1),
-    );
+    const pending = unwrap(await app.repos.review.prepare(await scheduler(), yi, Grade.Again, 1));
     const now = await app.repos.review.load(TZ, undefined, { pending });
     expect(now.queue.cards.map((c) => c.id)).not.toContain(yi.id);
     expect(now.current?.word.hanzi).toBe('二');
@@ -826,7 +834,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
     const app = await appWithWords('一', '二');
     unwrap(await app.repos.settings.save({ ...settingsToInput(DEFAULT_SETTINGS), newPerDay: 1 }));
     const yi = present((await recognitionCards(app))[0]);
-    const pending = unwrap(await app.repos.review.prepare(await scheduler(), yi.id, Grade.Easy, 1));
+    const pending = unwrap(await app.repos.review.prepare(await scheduler(), yi, Grade.Easy, 1));
     expect((await app.repos.review.load(TZ)).queue.counts.new).toBe(1);
     expect((await app.repos.review.load(TZ, undefined, { pending })).queue.counts.new).toBe(0);
   });
@@ -838,7 +846,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
       await app.repos.settings.save({ ...settingsToInput(DEFAULT_SETTINGS), maxReviewsPerDay: 1 }),
     );
     const pending = unwrap(
-      await app.repos.review.prepare(await scheduler(), present(yi).id, Grade.Good, 1),
+      await app.repos.review.prepare(await scheduler(), present(yi), Grade.Good, 1),
     );
     const state = await app.repos.review.load(TZ, undefined, { pending });
     expect(state.queue.cards.map((c) => c.id)).not.toContain(present(er).id);
@@ -855,7 +863,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
     const before = await app.repos.review.load(TZ);
     expect(before.queue.cards.map((c) => c.id)).toContain(production.id);
     const pending = unwrap(
-      await app.repos.review.prepare(await scheduler(), recognition.id, Grade.Good, 1),
+      await app.repos.review.prepare(await scheduler(), recognition, Grade.Good, 1),
     );
     const state = await app.repos.review.load(TZ, undefined, { pending });
     expect(state.queue.cards.map((c) => c.id)).not.toContain(production.id);
@@ -865,9 +873,7 @@ describe('ReviewRepository — pending rating (SPEC §5 "Review session")', () =
     const app = await appWithWords('一');
     const yi = present((await recognitionCards(app))[0]);
     await app.repos.review.load(TZ); // starts the session
-    const pending = unwrap(
-      await app.repos.review.prepare(await scheduler(), yi.id, Grade.Good, 2000),
-    );
+    const pending = unwrap(await app.repos.review.prepare(await scheduler(), yi, Grade.Good, 2000));
     const state = await app.repos.review.load(TZ, undefined, { pending });
     expect(state.summary).toMatchObject({ reviews: 1, cards: 1, newCards: 1, totalMs: 2000 });
     const overview = await app.repos.review.peek(TZ, undefined, { pending });

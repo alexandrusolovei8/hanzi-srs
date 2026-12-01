@@ -275,20 +275,22 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     /**
      * Rates a card without saving it (SPEC §5 "Review session"): reads the card and computes the
      * next state at the tap. The result is the pending rating that commit() saves; discarding it
-     * ("Undo") writes nothing.
+     * ("Undo") writes nothing. `shown` is the card as the screen showed it: if the stored card
+     * changed since (another tab rated it, a merge), the rating is refused with 'stale'.
      */
     async prepare(
       scheduler: Scheduler,
-      cardId: string,
+      shown: Pick<Card, 'id' | 'updatedAt'>,
       grade: Grade,
       durationMs: number,
     ): Promise<Result<PendingRating, RepoError>> {
       try {
-        const current = await db.cards.get(cardId);
-        if (!current || isDeleted(current)) return err({ kind: 'not-found', id: cardId });
+        const current = await db.cards.get(shown.id);
+        if (!current || isDeleted(current)) return err({ kind: 'not-found', id: shown.id });
+        if (current.updatedAt !== shown.updatedAt) return err({ kind: 'stale', id: shown.id });
         const rated = rateCard(scheduler, deps, current, grade, durationMs);
         if (!rated.ok) return err({ kind: 'scheduler', error: rated.error });
-        return ok({ ...rated.value, expectedUpdatedAt: current.updatedAt });
+        return ok({ ...rated.value, expectedUpdatedAt: shown.updatedAt });
       } catch (e) {
         return err({ kind: 'write-failed', message: e instanceof Error ? e.message : String(e) });
       }
