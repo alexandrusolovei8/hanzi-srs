@@ -757,3 +757,119 @@ describe('ReviewScreen — undo window (SPEC §5 "Review session")', () => {
     });
   });
 });
+
+describe('ReviewScreen — actions run one after another (SPEC §5 "Review session")', () => {
+  const TWO_WORDS = [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+  const LONG = 60 * MINUTE;
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  /** Holds the next call of `method` until release() is called. */
+  function holdNext(repos: Repositories, method: 'prepare' | 'load' | 'commit') {
+    type Method = (...args: unknown[]) => Promise<unknown>;
+    const review = repos.review as unknown as Record<string, Method>;
+    const original: Method = (review[method] as Method).bind(review);
+    let armed = true;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(review, method).mockImplementation(async (...args: unknown[]) => {
+      if (armed) {
+        armed = false;
+        await gate;
+      }
+      return original(...args);
+    });
+    return {
+      release: () => {
+        release();
+      },
+    };
+  }
+
+  it('Back tapped while a rating is being prepared waits for it and saves it before leaving', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await revealed(user);
+    const prepare = holdNext(repos, 'prepare');
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    prepare.release();
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
+  it('Undo tapped before the next card has loaded brings the undone card back', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await revealed(user);
+    const load = holdNext(repos, 'load'); // the reload after the rating
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    load.release();
+    await sleep(100);
+    expect(screen.getByText('你好')).toBeInTheDocument();
+    expect(screen.queryByText('谢谢')).toBeNull();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Rating undone');
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('a save refused after the screen is gone does not reload the queue', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const barrier = createSaveBarrier();
+    const load = vi.spyOn(repos.review, 'load');
+    const { user, view } = renderScreen(repos, deps.clock, {
+      undoWindowMs: LONG,
+      saveBarrier: barrier,
+    });
+    const [first] = await repos.cards.listActive();
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    await db.cards.update(first?.id ?? '', { updatedAt: deps.clock.now() + 1 }); // another tab
+    const calls = load.mock.calls.length;
+    view.unmount();
+    expect(await barrier.settled()).toBe('failed');
+    await sleep(50);
+    expect(load).toHaveBeenCalledTimes(calls); // review.load writes (session, topic)
+  });
+
+  it('a rating refused as stale does not rate the next card in its place', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    const [first] = await repos.cards.listActive();
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    await revealed(user);
+    await db.cards.update(first?.id ?? '', { updatedAt: deps.clock.now() + 1 }); // another tab
+    const prepare = vi.spyOn(repos.review, 'prepare');
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This card changed elsewhere');
+    await sleep(50);
+    expect(prepare).not.toHaveBeenCalled(); // the screen changed under the tap
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('Back on the summary decides with the queue as it is after the save, not before', async () => {
+    const { repos, deps, db } = await setup();
+    const finish = vi.spyOn(repos.review, 'finishSession');
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    const card = (await repos.cards.listActive()).find((c) => c.kind === 'recognition');
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    await db.cards.update(card?.id ?? '', { updatedAt: deps.clock.now() + 1 }); // another tab
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    // The rating was refused: the card is due again, so the session is not over.
+    expect(finish).not.toHaveBeenCalled();
+  });
+});
