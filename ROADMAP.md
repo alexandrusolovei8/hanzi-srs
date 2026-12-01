@@ -287,7 +287,20 @@ merge union + conflict checks for undos, and an `undo` op in the merge property 
 
 ## Deck MCP server
 
-- [ ] MCP server that creates decks for the app through a file bridge: it writes files the app imports (no backend, no network link to the app)
+- [x] MCP server that creates decks for the app through a file bridge: it writes files the app imports (no backend, no network link to the app).
+      `mcp/`: `list_decks`, `due_summary`, `weak_words` (read the newest backup) and `propose_words` (CSV to
+      `outbox/`). Usage in `docs/mcp.md`, threat model and rules in `docs/mcp-security.md`.
+- [ ] Try it in real use: register it in Claude Code (local scope), propose a deck, import it on the iPhone.
+- [ ] Add `@modelcontextprotocol/client` (devDependency, exact `2.4.0`) for end-to-end protocol tests, once every
+      dependency in its tree is at least 14 days old: `pkce-challenge` 5.0.2 → 2026-12-05, `cross-spawn` 7.1.2 →
+      2026-12-13, `jose` 6.2.19 → 2026-12-14 (so not before **2026-12-14**). Also requires reviewing `cross-spawn`
+      first (four releases on 2026-11-29 after the Windows command-injection advisories of 2026-11-28). Run it
+      through `/vet-dependency` before installing. Until then, protocol tests drive the server over stdio by hand.
+- [ ] **2026-12-12: update `cross-spawn`.** The lockfile pins 7.0.6 (via eslint and workbox-build → glob →
+      foreground-child), affected by GHSA-ghv9-86vm-4v8m / CVE-2026-137199 (command injection on Windows when
+      spawning batch files; fixed in 7.1.0). Review 7.1.x (7.1.2 preferred) with `/vet-dependency`, then update
+      only that package and check that the lockfile diff touches only its entry and its dependencies. Until then: no
+      `overrides`, no `npm update`, and no `npm install` without a named package.
 
 ## Portfolio
 

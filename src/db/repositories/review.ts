@@ -4,16 +4,13 @@ import { studyDay, type DaySettings, type StudyDay } from '../../domain/day.ts';
 import { isDeleted, type EntityDeps } from '../../domain/entity.ts';
 import type { ReviewSession } from '../../domain/meta.ts';
 import type { Word } from '../../domain/word.ts';
+import { assembleDueQueue } from '../../domain/dueQueue.ts';
 import {
-  buildQueue,
-  countNewIntroduced,
-  countReviewsDone,
   DEFAULT_QUEUE_SETTINGS,
   type QueueSettings,
   type ReviewQueue,
 } from '../../domain/queue.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
-import { queueCandidates } from '../../domain/production.ts';
 import { rateCard, type Scheduler } from '../../domain/scheduler.ts';
 import { summarizeSession, type SessionSummary } from '../../domain/session.ts';
 import { withPending, type PendingRating } from '../../domain/pending.ts';
@@ -149,23 +146,13 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     const lookup: CardLookup = new Map(
       [...known, ...(pending ? [pending.card] : [])].map((c) => [c.id, c]),
     );
-    // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
-    // (e.g. a hand-edited backup): a card is never shown without its word.
-    const wordById = new Map(words.map((w) => [w.id, w]));
-    // Production eligibility, "write it after you have seen it", and one card per word per day.
-    const cards = queueCandidates({
-      cards: allCards.filter((c) => wordById.has(c.wordId)),
-      wordById,
-      logs: todayLogs,
-      day,
+    const { queue: built, wordById } = assembleDueQueue({
+      words,
+      cards: allCards,
+      todayLogs,
       lookup,
-    });
-    const built = buildQueue({
-      cards,
       now,
       day,
-      newIntroducedToday: countNewIntroduced(todayLogs, day, lookup),
-      reviewsDoneToday: countReviewsDone(todayLogs, day, lookup),
       settings,
     });
     const preferred = built.cards.find((c) => c.id === preferCardId);

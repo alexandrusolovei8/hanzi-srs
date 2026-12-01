@@ -195,6 +195,16 @@ Home shows, for the current study day:
   duplicates deactivated by a merge count once) and ratings given, across all decks, e.g.
   "Reviewed today: 12 cards · 15 ratings (all decks)". Computed in `domain/` from today's ReviewLogs plus the pending
   rating, if any (home reads them after the pending save settles, see "Review session").
+- **Weak words** (`domain/weakWords.ts`, used by the deck MCP server, not shown in the app yet): words with an
+  "Again" rating in a time window or any lapse, ranked by "Again" ratings, then lapses, then ratings, then hanzi.
+  Logs reach their word through a lookup that includes inactive cards, and lapses are taken per word and kind
+  (`cardGroupKey`, the highest among duplicates), so merged duplicates count once.
+
+**Deck MCP server** (`mcp/`, Node, not part of the PWA): a file bridge with no network link to the app. It reads
+the newest backup from a data folder (`backups/`), using the same limits, migrations and validation as Restore. It
+writes proposed words as CSV import files to `outbox/`, and the user imports them through the normal preview. The
+due queue uses `assembleDueQueue`, the same code as the review screen. Study settings are device-local and not in
+backups, so the server uses the defaults. Usage: `docs/mcp.md`; security rules: `docs/mcp-security.md`.
 
 **FSRS alignment** (installed `ts-fsrs` 6.0.0; its resolved public types were diffed against 6.0.1 and are identical, 2026-11-28): field names follow ts-fsrs v6
 (`dueAt`, `lastReviewAt`, `scheduledDays`, `learningStep`, `stabilityFast`); model is **FSRS-7**
