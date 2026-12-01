@@ -4,6 +4,12 @@ Hanzi SRS is MIT-licensed ([LICENSE](LICENSE)). This file lists the third-party 
 up in what users run. Versions are the exact ones pinned in `package.json` / `package-lock.json`;
 licences were checked with `npm view <package>@<version> license` on 2026-12-01.
 
+The minifier removes licence comments from the bundle, so the full licence texts travel in a
+separate file: the build writes `THIRD_PARTY_LICENSES.txt` (name, version, licence, full LICENSE
+text and NOTICE of every package below that is in the web app) and the app shows it in
+**Settings › Open-source licences**, offline too. It is generated from `node_modules` by
+`scripts/licenses/`, and the build fails if a bundled package has no licence text.
+
 ## In the web app (production dependencies)
 
 `dependencies` in `package.json`, and their own dependencies (`npm ls --omit=dev --all`):
@@ -19,6 +25,13 @@ licences were checked with `npm view <package>@<version> license` on 2026-12-01.
 | ↳ @open-spaced-repetition/srs-kit (dependency of ts-fsrs)    | 1.0.0   | BSD-3-Clause | ts-fsrs internals                        |
 
 ## Generated into the build
+
+Code that the build tools add to the bundle themselves:
+
+| Package                                          | Version | Licence | What ends up in the bundle                                                                          |
+| ------------------------------------------------ | ------- | ------- | --------------------------------------------------------------------------------------------------- |
+| [vite](https://github.com/vitejs/vite)           | 8.4.0   | MIT     | The preload helper (preloads the dependencies of the lazy screens) and the `modulepreload` polyfill |
+| [rolldown](https://github.com/rolldown/rolldown) | 1.3.4   | MIT     | Its runtime helpers (module interop)                                                                |
 
 The service worker is generated at build time by
 [vite-plugin-pwa](https://github.com/vite-pwa/vite-plugin-pwa) 2.0.0 (MIT) with
@@ -52,7 +65,10 @@ arrive, their licences and attribution will be added here and in `public/data/LI
 
 ## Updating this file
 
-When a production dependency is added, removed or bumped, update the tables. Check with:
+`THIRD_PARTY_LICENSES.txt` updates itself on every build. This file does not: when a production
+dependency, Vite, vite-plugin-pwa or Tailwind is added, removed or bumped, update the tables. The
+packages actually in the bundle are the ones listed in the generated file (`dist/` after
+`npm run build`). Check with:
 
 ```sh
 npm ls --omit=dev --all
