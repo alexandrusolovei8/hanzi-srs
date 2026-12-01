@@ -15,13 +15,12 @@ Screen, keeps all data on the device and needs no account or server.
 
 ## What it is and who it is for
 
-I built it for my own Mandarin classes: each lesson comes with a vocabulary list, and I wanted to
-turn those lists into flashcards I can review on my phone, every day, without depending on a
-service. It is also a portfolio project: a small but complete product with a clean architecture, a
-real test suite and an AI-assisted workflow with Claude Code.
+An app to study Mandarin vocabulary on the phone, every day, without depending on a service. It is
+also a portfolio project: a small but complete product with a clean architecture, a real test
+suite and an AI-assisted workflow with Claude Code.
 
-It suits a learner who already has word lists (from a course, a textbook or their own notes) and
-wants to review them with a modern scheduler. It does not include a dictionary or ready-made decks.
+It suits a learner who has their own word lists and wants to review them with a modern scheduler.
+It does not include a dictionary or ready-made decks.
 
 ## Features
 
