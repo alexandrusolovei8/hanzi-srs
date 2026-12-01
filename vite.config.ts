@@ -48,11 +48,13 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
+    // mcp/ tests start with `// @vitest-environment node` (the server runs in Node, not a browser).
+    include: ['src/**/*.test.{ts,tsx}', 'mcp/**/*.test.ts'],
     coverage: {
       provider: 'v8',
-      // Coverage gate applies to the core layers (SPEC §9: domain and db >= 80%) and importers (untrusted input).
-      include: ['src/domain/**/*.ts', 'src/db/**/*.ts', 'src/importers/**/*.ts'],
+      // Coverage gate applies to the core layers (SPEC §9: domain and db >= 80%), importers and the
+      // MCP server (both handle untrusted input).
+      include: ['src/domain/**/*.ts', 'src/db/**/*.ts', 'src/importers/**/*.ts', 'mcp/**/*.ts'],
       exclude: ['**/*.test.ts', '**/test-utils/**'],
       reporter: ['text', 'html'],
       thresholds: {
