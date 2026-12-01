@@ -83,6 +83,6 @@ describe('MAX_TOOL_INPUT_ELEMENTS', () => {
   });
 
   it('changes only on purpose (update this number with the schemas)', () => {
-    expect(LARGEST_VALID_INPUT).toBe(3);
+    expect(LARGEST_VALID_INPUT).toBe(1003);
   });
 });
