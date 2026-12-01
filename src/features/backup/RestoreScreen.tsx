@@ -3,7 +3,6 @@ import { readBackupFile, type BackupPreview, type ImportSummary } from '../../db
 import { describeBackupError } from '../../db/backup/messages.ts';
 import type { DeviceDataCounts, Repositories } from '../../db/repositories/index.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
-import type { SaveBarrier } from '../review/saveBarrier.ts';
 
 type State =
   | { readonly step: 'choose' }
@@ -25,11 +24,6 @@ export interface RestoreScreenProps {
   readonly onClose: () => void;
   /** The app's time zone for the backup date (like the Merge screen); the browser's if absent. */
   readonly timeZone?: string | undefined;
-  /**
-   * Waits for a pending rating save before touching data (SPEC §5 "Review session").
-   * TODO(M4b): not used yet.
-   */
-  readonly saveBarrier?: SaveBarrier | undefined;
 }
 
 /**

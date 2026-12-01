@@ -1,32 +1,46 @@
 // Coordinates the pending-rating save with data operations (SPEC §5 "Review session"): the save can
-// still be running after the review screen is gone, so export, merge, restore, "Undo merge", CSV
-// import and the home counts wait until it has settled. One barrier per app (created in App).
-// M4b SKELETON: the barrier is a stub; see the TODO(M4b) markers.
+// still be running after the review screen is gone (it started on unmount or on pagehide), so the
+// App waits for it before showing a screen that reads or replaces data (home counts, export, merge,
+// restore, "Undo merge", CSV import). One barrier per app.
 
-/** How the last tracked save ended. */
+/** How a tracked save ended. */
 export type SaveOutcome = 'saved' | 'failed';
 
 export interface SaveBarrier {
-  /** Registers a save in flight. A newer save replaces the older one as "the last". */
+  /** Registers a save in flight. A rejected promise counts as 'failed'. */
   track(save: Promise<SaveOutcome>): void;
   /**
    * Resolves when every tracked save has settled (succeeded or failed): undefined when nothing was
-   * tracked since the last call, otherwise the outcome of the last save. Never rejects.
+   * tracked since the last call, 'failed' if any of those saves failed, otherwise 'saved'. Never
+   * rejects.
    */
   settled(): Promise<SaveOutcome | undefined>;
+  /** True when nothing was tracked since the last settled() call (nothing to wait for). */
+  idle(): boolean;
 }
 
-/** Shown by the waiting screens when the last save failed. */
+/** Shown by the App when the last save failed after the review screen was left. */
 export const LAST_RATING_NOT_SAVED = 'Your last rating could not be saved.';
 
 export function createSaveBarrier(): SaveBarrier {
+  let inFlight: Promise<SaveOutcome>[] = [];
   return {
-    track() {
-      // TODO(M4b): remember the save. Stub: ignored (ratings are saved at once, as in M4a).
+    track(save) {
+      inFlight.push(save.catch((): SaveOutcome => 'failed'));
     },
-    settled() {
-      // TODO(M4b): wait for tracked saves. Stub: nothing to wait for.
-      return Promise.resolve(undefined);
+    async settled() {
+      if (inFlight.length === 0) return undefined;
+      // Saves tracked while waiting are waited for too.
+      const outcomes: SaveOutcome[] = [];
+      while (inFlight.length > 0) {
+        const batch = inFlight;
+        inFlight = [];
+        outcomes.push(...(await Promise.all(batch)));
+      }
+      return outcomes.includes('failed') ? 'failed' : 'saved';
+    },
+    idle() {
+      return inFlight.length === 0;
     },
   };
 }

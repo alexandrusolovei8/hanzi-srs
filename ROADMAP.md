@@ -205,7 +205,7 @@ Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, b
 
 - [x] Settings screen (desired retention, new cards per day, maximum reviews per day, day cutoff), device-local in `meta`
 - [x] Home statistics: due today, reviewed today (per word and kind, all decks)
-- [ ] Undo the last rating: 5-second window with the rating pending (not saved yet); saved on timeout, next rating,
+- [x] Undo the last rating: 5-second window with the rating pending (not saved yet); saved on timeout, next rating,
       Back/Finish, unmount, `visibilitychange` hidden and `pagehide`. Known limit: if the system ends the app while a
       rating is pending, that rating is lost.
 - [x] RestoreScreen: show the backup date in the app's time zone (it uses the browser's)
@@ -221,6 +221,16 @@ Manual check on iPhone (installed Home Screen app), settings:
   back to Back — unverified
 - "Discard changes?" with VoiceOver: announced as an alert with its title, the focus lands on "Keep editing", swiping does
   not leave the dialog; field help and error messages are read with each field — unverified
+
+Manual check on iPhone (installed Home Screen app), review:
+
+- Undo: the notice and its button are reachable one-handed and do not cover the grade buttons; a fast double tap on a
+  grade does not reveal the next card — unverified
+- VoiceOver announces "Rated Good · Undo" without moving the focus; with the focus on Undo the rating is not saved
+  until it leaves — unverified
+- Lock the phone or switch apps right after a rating: reopen, the rating is saved (count on home) — unverified
+- Kill the app from the app switcher right after a rating: at most that rating is lost (documented limit) — unverified
+- Leave the phone locked on a card for minutes, then rate: the session "Time" grows by the visible time only — unverified
 
 **Option A, not chosen (2026-12-01): persistent undo.** An append-only `reviewUndos` table (compensating event per
 undone ReviewLog, new UUID, never rewriting the log), the card restored from the log's pre-review snapshot

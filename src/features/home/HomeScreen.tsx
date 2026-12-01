@@ -3,7 +3,6 @@ import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
-import type { SaveBarrier } from '../review/saveBarrier.ts';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
 export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge' | 'settings';
@@ -14,11 +13,6 @@ interface Props {
   readonly timeZone: string;
   readonly onNavigate: (target: HomeTarget) => void;
   readonly share?: ShareFile | undefined;
-  /**
-   * Waits for a pending rating save before touching data (SPEC §5 "Review session").
-   * TODO(M4b): not used yet.
-   */
-  readonly saveBarrier?: SaveBarrier | undefined;
 }
 
 function dueText({ queue }: ReviewOverview): string {

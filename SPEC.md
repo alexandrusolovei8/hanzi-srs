@@ -166,7 +166,8 @@ Settings screen, opened from home. One device-local value in `meta` (`settings`)
   started on unmount or on `pagehide`). Export, Merge (preview and apply), Restore (preview and apply), "Undo merge" and
   CSV import (preview and commit), and the home counts, first wait until any pending save has **settled** — succeeded
   or failed — so they never read or replace the data under it. If it failed, they go on and the screen says "Your last
-  rating could not be saved." (tested for both outcomes).
+  rating could not be saved." (tested for both outcomes). The App does this in one place: every screen other than
+  review is shown inside a gate (`SaveGate`) that waits on the review screen's save barrier first.
 - If the card changed in the database since it was shown (another tab, a merge), the pending rating is not saved and
   the screen says "This card changed elsewhere; your rating was not saved." A failed save keeps the rating pending and
   shows the error with "Try again"; "Back" waits for the save and stays on the screen if it fails.

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CardState, Grade, type Card } from '../../domain/card.ts';
@@ -10,6 +10,7 @@ import { createRepositories, type Repositories } from '../../db/repositories/ind
 import { createTestDb } from '../../db/test-utils/testDb.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
 import ReviewScreen from './ReviewScreen.tsx';
+import { createSaveBarrier, type SaveBarrier } from './saveBarrier.ts';
 
 const MINUTE = 60_000;
 
@@ -36,10 +37,16 @@ async function setup(words: ImportCandidate[] = [word('你好', 'nǐ hǎo', 'hel
 function renderScreen(
   repos: Repositories,
   clock: ReturnType<typeof setupRepos>['deps']['clock'],
-  props: { schedulerFactory?: SchedulerFactory; tapGuardMs?: number } = {},
+  props: {
+    schedulerFactory?: SchedulerFactory;
+    tapGuardMs?: number;
+    undoWindowMs?: number;
+    saveBarrier?: SaveBarrier;
+  } = {},
 ) {
   const onHome = vi.fn();
-  // No double-tap guard unless a test asks for one: tests tap as soon as a card appears.
+  // No double-tap guard and no undo window unless a test asks for them: tests tap as soon as a
+  // card appears, and most expect a rating to be saved right away.
   const view = render(
     <ReviewScreen
       review={repos.review}
@@ -47,6 +54,7 @@ function renderScreen(
       timeZone="UTC"
       onHome={onHome}
       tapGuardMs={0}
+      undoWindowMs={0}
       {...props}
     />,
   );
@@ -107,7 +115,7 @@ describe('ReviewScreen — one card', () => {
     ['Easy', Grade.Easy],
   ] as const)('"%s" saves the rating with the time spent on the card', async (label, grade) => {
     const { repos, deps } = await setup();
-    const rate = vi.spyOn(repos.review, 'rate');
+    const rate = vi.spyOn(repos.review, 'prepare');
     const { user } = renderScreen(repos, deps.clock);
     const [card] = await repos.cards.listActive();
     await showAnswer();
@@ -169,7 +177,7 @@ describe('ReviewScreen — writing (production) card', () => {
 });
 
 describe('ReviewScreen — saving', () => {
-  it('a saved rating whose next card fails to load is not shown as failed and cannot be rated again', async () => {
+  it('a rating whose next card fails to load is not shown as failed and cannot be rated again', async () => {
     const { repos, deps, db } = await setup([
       word('你好', 'nǐ hǎo', 'hello'),
       word('谢谢', 'xièxie', 'thanks'),
@@ -177,12 +185,12 @@ describe('ReviewScreen — saving', () => {
     const load = vi.spyOn(repos.review, 'load');
     const { user } = renderScreen(repos, deps.clock);
     await revealed(user);
-    // The rating commits, then reloading the queue fails once (e.g. a transient IndexedDB error).
+    // The rating is taken, then reloading the queue fails once (e.g. a transient IndexedDB error).
     load.mockRejectedValueOnce(new Error('UnknownError'));
     await user.click(screen.getByRole('button', { name: 'Good' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Your rating was saved, but the next card could not be loaded.',
+      'The next card could not be loaded.',
     );
     expect(screen.queryByText(/could not be saved/u)).not.toBeInTheDocument();
     expect(screen.queryByText('你好')).not.toBeInTheDocument();
@@ -198,8 +206,8 @@ describe('ReviewScreen — saving', () => {
   it('disables the rating buttons while a rating is being saved', async () => {
     const { repos, deps } = await setup();
     let finish: (() => void) | undefined;
-    const original = repos.review.rate.bind(repos.review);
-    vi.spyOn(repos.review, 'rate').mockImplementation(
+    const original = repos.review.prepare.bind(repos.review);
+    vi.spyOn(repos.review, 'prepare').mockImplementation(
       (...args) =>
         new Promise((resolve) => {
           finish = () => {
@@ -234,7 +242,7 @@ describe('ReviewScreen — saving', () => {
 
   it('shows an error and keeps the card when the rating cannot be saved', async () => {
     const { repos, deps, db } = await setup();
-    vi.spyOn(repos.review, 'rate').mockResolvedValue(
+    vi.spyOn(repos.review, 'prepare').mockResolvedValue(
       err({ kind: 'write-failed', message: 'QuotaExceededError' }),
     );
     const { user } = renderScreen(repos, deps.clock);
@@ -441,7 +449,7 @@ describe('ReviewScreen — double tap and answer time (SPEC §5 "Review session"
 
   it('two taps on a grade save one rating', async () => {
     const { repos, deps } = await setup(TWO_WORDS);
-    const rate = vi.spyOn(repos.review, 'rate');
+    const rate = vi.spyOn(repos.review, 'prepare');
     const { user } = renderScreen(repos, deps.clock, { tapGuardMs: 300 });
     await waitFor(async () => {
       expect(await showAnswer()).not.toHaveAttribute('aria-disabled');
@@ -454,7 +462,7 @@ describe('ReviewScreen — double tap and answer time (SPEC §5 "Review session"
 
   it('does not count the time the page was hidden', async () => {
     const { repos, deps } = await setup();
-    const rate = vi.spyOn(repos.review, 'rate');
+    const rate = vi.spyOn(repos.review, 'prepare');
     const { user } = renderScreen(repos, deps.clock);
     await showAnswer();
     try {
@@ -504,5 +512,233 @@ describe('ReviewScreen — session summary markup', () => {
       expect(group.tagName).toBe('DIV');
       expect([...group.children].map((c) => c.tagName)).toEqual(['DT', 'DD']);
     }
+  });
+});
+
+describe('ReviewScreen — undo window (SPEC §5 "Review session")', () => {
+  const TWO_WORDS = [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+  const LONG = 60 * MINUTE; // the window never ends by itself in these tests
+  const undoButton = () => screen.queryByRole('button', { name: 'Undo' });
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  async function rate(user: ReturnType<typeof userEvent.setup>, label: string) {
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: label }));
+  }
+
+  it('keeps the rating pending, shows Undo, and Undo discards it: nothing is written', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await rate(user, 'Good');
+
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    expect(screen.getByText('Rated Good')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Rated Good · Undo');
+    expect(undoButton()).not.toHaveFocus(); // the notice never takes the focus
+    expect(await db.reviewLogs.count()).toBe(0);
+
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    expect(await showAnswer()).toBeInTheDocument(); // the answer is hidden again
+    expect(undoButton()).toBeNull();
+    await sleep(50);
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('saves the rating when the window ends, and Undo is gone', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: 100 });
+    await rate(user, 'Good');
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await db.reviewLogs.count()).toBe(1);
+    });
+    await waitFor(() => {
+      expect(undoButton()).toBeNull();
+    });
+  });
+
+  it('rating the next card saves the pending one first (at most one is pending)', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await rate(user, 'Easy');
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    await rate(user, 'Easy');
+    await waitFor(async () => {
+      expect(await db.reviewLogs.count()).toBe(1);
+    });
+    expect(screen.getByText('Rated Easy')).toBeInTheDocument(); // the second one is pending
+  });
+
+  it('Back saves the pending rating before going home', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await rate(user, 'Good');
+    await screen.findByRole('button', { name: 'Undo' });
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
+  it('"Done" saves the pending rating; the summary already counted it', async () => {
+    const { repos, deps, db } = await setup();
+    const finish = vi.spyOn(repos.review, 'finishSession');
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await rate(user, 'Easy');
+    expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    const summary = within(screen.getByLabelText('Session summary'));
+    expect(summary.getByText('Ratings').nextElementSibling).toHaveTextContent('1');
+    expect(await db.reviewLogs.count()).toBe(0);
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    expect(finish).toHaveBeenCalledOnce();
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
+  it('leaving the screen (unmount) saves the pending rating and the barrier reports it', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const barrier = createSaveBarrier();
+    const { user, view } = renderScreen(repos, deps.clock, {
+      undoWindowMs: LONG,
+      saveBarrier: barrier,
+    });
+    await rate(user, 'Good');
+    await screen.findByRole('button', { name: 'Undo' });
+    view.unmount();
+    expect(await barrier.settled()).toBe('saved');
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
+  it.each([
+    [
+      'the page becomes hidden',
+      () => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        fireEvent(document, new Event('visibilitychange'));
+      },
+    ],
+    [
+      'pagehide fires',
+      () => {
+        fireEvent(window, new Event('pagehide'));
+      },
+    ],
+  ])('saves the pending rating when %s', async (_, trigger) => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await rate(user, 'Good');
+    await screen.findByRole('button', { name: 'Undo' });
+    try {
+      trigger();
+      await waitFor(async () => {
+        expect(await db.reviewLogs.count()).toBe(1);
+      });
+      expect(undoButton()).toBeNull();
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    }
+  });
+
+  it('Again on a learning card brings it back when its 1-minute step is due', async () => {
+    const { repos, deps } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await rate(user, 'Again'); // 你好 → learning, due in 1 min; still pending
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+
+    deps.clock.advance(MINUTE + 1000);
+    await rate(user, 'Good'); // saves 你好's rating first, then 谢谢's is pending
+    expect(await screen.findByText('你好')).toBeInTheDocument(); // its step is due now
+  });
+
+  it('Undo is not offered once the save has started', async () => {
+    const { repos, deps } = await setup(TWO_WORDS);
+    let finish: (() => void) | undefined;
+    const original = repos.review.commit.bind(repos.review);
+    vi.spyOn(repos.review, 'commit').mockImplementation(
+      (pending) =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve(original(pending));
+          };
+        }),
+    );
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await rate(user, 'Good');
+    await screen.findByRole('button', { name: 'Undo' });
+    fireEvent(window, new Event('pagehide'));
+    await waitFor(() => {
+      expect(undoButton()).toBeNull();
+    });
+    expect(screen.getByText('Rated Good')).toBeInTheDocument();
+    finish?.();
+    await waitFor(() => {
+      expect(screen.queryByText('Rated Good')).toBeNull();
+    });
+  });
+
+  it('a card that changed elsewhere is not saved and the user is told', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    const [first] = await repos.cards.listActive();
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    await rate(user, 'Good');
+    await screen.findByRole('button', { name: 'Undo' });
+    await db.cards.update(first?.id ?? '', { updatedAt: deps.clock.now() + 1 }); // another tab
+    fireEvent(window, new Event('pagehide'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This card changed elsewhere; your rating was not saved.',
+    );
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('a failed save keeps the rating with "Try again", and Back stays on the screen', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const commit = vi
+      .spyOn(repos.review, 'commit')
+      .mockResolvedValueOnce(err({ kind: 'write-failed', message: 'QuotaExceededError' }));
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await rate(user, 'Good');
+    await screen.findByRole('button', { name: 'Undo' });
+    await user.click(screen.getByRole('button', { name: /Home/u })); // Back: the save fails
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+    expect(onHome).not.toHaveBeenCalled();
+    expect(await db.reviewLogs.count()).toBe(0);
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(async () => {
+      expect(await db.reviewLogs.count()).toBe(1);
+    });
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the countdown pauses while Undo has the focus and resumes when it leaves', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: 150 });
+    await rate(user, 'Good');
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    act(() => {
+      undo.focus();
+    });
+    await sleep(400);
+    expect(await db.reviewLogs.count()).toBe(0);
+    expect(undoButton()).toBeInTheDocument();
+
+    act(() => {
+      undo.blur();
+    });
+    await waitFor(async () => {
+      expect(await db.reviewLogs.count()).toBe(1);
+    });
   });
 });

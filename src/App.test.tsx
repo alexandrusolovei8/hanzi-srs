@@ -305,3 +305,33 @@ describe('App review flow', () => {
     expect(await ctx.repos.backup.lastExportAt()).toBe(ctx.deps.clock.now());
   });
 });
+
+describe('App — undo window (SPEC §5 "Review session")', () => {
+  it('leaving review with Back saves the pending rating, and home counts it', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '一', '二');
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        reviewTimings={{ tapGuardMs: 0, undoWindowMs: 60 * 60_000 }}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    await user.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await user.click(await screen.findByRole('button', { name: 'Easy' }));
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    expect(await ctx.db.reviewLogs.count()).toBe(0);
+
+    await user.click(screen.getByRole('button', { name: /^‹/u }));
+    expect(await home()).toBeInTheDocument();
+    expect(await ctx.db.reviewLogs.count()).toBe(1);
+    expect(
+      await screen.findByText('Reviewed today: 1 card · 1 rating (all decks)'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

@@ -16,7 +16,7 @@ import { err, ok, type Result } from '../../domain/result.ts';
 import { queueCandidates } from '../../domain/production.ts';
 import { rateCard, type Scheduler } from '../../domain/scheduler.ts';
 import { summarizeSession, type SessionSummary } from '../../domain/session.ts';
-import type { PendingRating } from '../../domain/pending.ts';
+import { withPending, type PendingRating } from '../../domain/pending.ts';
 import { readStoredSettings, type StudySettings } from '../../domain/settings.ts';
 import { reviewedToday, type ReviewedToday } from '../../domain/stats.ts';
 import type { HanziDb } from '../database.ts';
@@ -56,9 +56,11 @@ export interface ReviewOverview {
 export interface ReviewReadOptions {
   /**
    * A rating in its undo window: the queue, limits, sibling rule, summary and statistics see it
-   * as if it were saved (SPEC §5 "Review session"). TODO(M4b): ignored by the stubs.
+   * as if it were saved (SPEC §5 "Review session").
    */
   readonly pending?: PendingRating | undefined;
+  /** After "Undo": show this card first if it is in the queue, so the undone card comes back. */
+  readonly preferCardId?: string | undefined;
 }
 
 /** Thrown inside the transaction to roll it back; carries the Result error out. */
@@ -127,19 +129,25 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     day: StudyDay,
     settings: QueueSettings,
     topic: Deck | undefined,
+    { pending, preferCardId }: ReviewReadOptions,
   ) {
-    const [words, allCards, todayLogs] = await Promise.all([
+    const [words, storedCards, storedLogs] = await Promise.all([
       db.words
         .filter((w) => !isDeleted(w) && (topic === undefined || w.deckId === topic.id))
         .toArray(),
       db.cards.filter((c) => !isDeleted(c)).toArray(),
       db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
     ]);
+    // A pending rating counts as saved: its card in the rated state, its log among today's.
+    const view = withPending(storedCards, storedLogs, pending);
+    const allCards = view.cards;
+    const todayLogs = view.logs.filter((l) => l.reviewedAt >= day.start && l.reviewedAt < day.end);
     // The cards today's logs belong to, inactive ones included: a duplicate deactivated by a merge
     // keeps its logs, and they count for the active card of the same word and kind.
     const logCards = await db.cards.bulkGet([...new Set(todayLogs.map((l) => l.cardId))]);
+    const known = logCards.filter((c): c is Card => c !== undefined);
     const lookup: CardLookup = new Map(
-      logCards.filter((c): c is Card => c !== undefined).map((c) => [c.id, c]),
+      [...known, ...(pending ? [pending.card] : [])].map((c) => [c.id, c]),
     );
     // Deleting a word soft-deletes its cards, so this only guards against inconsistent data
     // (e.g. a hand-edited backup): a card is never shown without its word.
@@ -152,7 +160,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       day,
       lookup,
     });
-    const queue = buildQueue({
+    const built = buildQueue({
       cards,
       now,
       day,
@@ -160,6 +168,10 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       reviewsDoneToday: countReviewsDone(todayLogs, day, lookup),
       settings,
     });
+    const preferred = built.cards.find((c) => c.id === preferCardId);
+    const queue = preferred
+      ? { ...built, cards: [preferred, ...built.cards.filter((c) => c !== preferred)] }
+      : built;
     const first = queue.cards[0];
     const word = first && wordById.get(first.wordId);
     const current = first && word ? { card: first, word } : undefined;
@@ -176,8 +188,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     async load(
       defaultTimeZone: string,
       settings?: QueueSettings,
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- TODO(M4b): stub
-      _options: ReviewReadOptions = {},
+      options: ReviewReadOptions = {},
     ): Promise<ReviewState> {
       const tables = [db.decks, db.words, db.cards, db.reviewLogs, db.meta];
       return db.transaction('rw', tables, async () => {
@@ -191,6 +202,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
           day,
           queueSettings(stored, settings),
           topic,
+          options,
         );
         const summary = summarizeSession(sinceStart(todayLogs, session), lookup);
         return { day, topic, session, queue, current, summary, settings: stored };
@@ -204,8 +216,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     async peek(
       defaultTimeZone: string,
       settings?: QueueSettings,
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- TODO(M4b): stub
-      _options: ReviewReadOptions = {},
+      options: ReviewReadOptions = {},
     ): Promise<ReviewOverview> {
       const tables = [db.decks, db.words, db.cards, db.reviewLogs, db.meta];
       return db.transaction('r', tables, async () => {
@@ -220,6 +231,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
           day,
           queueSettings(study, settings),
           topic,
+          options,
         );
         const inProgress = inDay(stored, day) && sinceStart(todayLogs, stored).length > 0;
         return {
@@ -262,8 +274,8 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
 
     /**
      * Rates a card without saving it (SPEC §5 "Review session"): reads the card and computes the
-     * next state at the tap. The result is the pending rating that commit() saves.
-     * TODO(M4b): stub — still saves at once, as rate() does (the M4a behavior).
+     * next state at the tap. The result is the pending rating that commit() saves; discarding it
+     * ("Undo") writes nothing.
      */
     async prepare(
       scheduler: Scheduler,
@@ -272,30 +284,37 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
       durationMs: number,
     ): Promise<Result<PendingRating, RepoError>> {
       try {
-        const pending = await db.transaction('rw', [db.cards, db.reviewLogs], async () => {
-          const current = await db.cards.get(cardId);
-          if (!current || isDeleted(current))
-            throw new AbortRating({ kind: 'not-found', id: cardId });
-          const rated = rateCard(scheduler, deps, current, grade, durationMs);
-          if (!rated.ok) throw new AbortRating({ kind: 'scheduler', error: rated.error });
-          await db.cards.put(rated.value.card);
-          await db.reviewLogs.add(rated.value.log);
-          return { ...rated.value, expectedUpdatedAt: current.updatedAt };
-        });
-        return ok(pending);
+        const current = await db.cards.get(cardId);
+        if (!current || isDeleted(current)) return err({ kind: 'not-found', id: cardId });
+        const rated = rateCard(scheduler, deps, current, grade, durationMs);
+        if (!rated.ok) return err({ kind: 'scheduler', error: rated.error });
+        return ok({ ...rated.value, expectedUpdatedAt: current.updatedAt });
       } catch (e) {
-        if (e instanceof AbortRating) return err(e.repoError);
         return err({ kind: 'write-failed', message: e instanceof Error ? e.message : String(e) });
       }
     },
 
     /**
-     * Saves a pending rating: card + ReviewLog in one transaction, refused with 'stale' when the
-     * stored card no longer has expectedUpdatedAt. TODO(M4b): stub — prepare() already saved.
+     * Saves a pending rating: card + ReviewLog in one transaction. Refused with 'stale' (nothing
+     * written) when the stored card changed since it was rated (another tab, a merge).
      */
-    // eslint-disable-next-line @typescript-eslint/require-await -- TODO(M4b): stub
     async commit(pending: PendingRating): Promise<Result<Card, RepoError>> {
-      return ok(pending.card);
+      try {
+        const card = await db.transaction('rw', [db.cards, db.reviewLogs], async () => {
+          const current = await db.cards.get(pending.card.id);
+          if (!current || isDeleted(current))
+            throw new AbortRating({ kind: 'not-found', id: pending.card.id });
+          if (current.updatedAt !== pending.expectedUpdatedAt)
+            throw new AbortRating({ kind: 'stale', id: pending.card.id });
+          await db.cards.put(pending.card);
+          await db.reviewLogs.add(pending.log);
+          return pending.card;
+        });
+        return ok(card);
+      } catch (e) {
+        if (e instanceof AbortRating) return err(e.repoError);
+        return err({ kind: 'write-failed', message: e instanceof Error ? e.message : String(e) });
+      }
     },
 
     /** Ends the session (after the summary). The next load starts a new one. */
