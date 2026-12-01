@@ -63,7 +63,7 @@ Manual check on iPhone (installed Home Screen app):
 - [ ] Subagent `test-writer` + `/code-review` on the M4 branch
 - [ ] Unify repository errors with `Result`: reads used by screens (`review.load`/`peek`, `backup.deviceCounts`/`lastExportAt`, `finishSession`) still throw on IndexedDB errors; screens catch them and show an error with "Try again" (code review, 2026-11-30). Return `Result<_, RepoError>` as CLAUDE.md asks, and give `ImportScreen`'s `decks.list()` (M2, no catch yet) the same treatment.
 
-**Status:** M4a done 2026-11-30 on `feat/m4-review` (not merged yet). 354 tests, ~99.8% line coverage on domain/db/importers. Review and restore are lazy chunks (review 8.6 KB, ts-fsrs FSRS-7 model 6.3 KB, loaded on first review).
+**Status:** M4a done 2026-11-30; merged into `main` and deployed 2026-11-30 (CI green). The iPhone manual checks below are still pending. 354 tests, ~99.8% line coverage on domain/db/importers. Review and restore are lazy chunks (review 8.6 KB, ts-fsrs FSRS-7 model 6.3 KB, loaded on first review).
 E2E deferred to M5: Playwright is added there (WebKit, iPhone viewport) and the M4 acceptance e2e ("complete a session, reload, due count updated") is written with it. Until then the same flow is covered by component tests over fake IndexedDB (resume after closing the app, leave and return mid-session, home recount).
 Manual check on iPhone (installed Home Screen app):
 
@@ -92,7 +92,7 @@ Decisions (2026-11-30): self-assessment with Again/Hard/Good/Easy; a topic is a 
 - [x] Topic selector on the home screen (all decks or one deck), stored device-locally in `meta`; review and practice follow it. A deck that no longer exists (deleted or gone after a restore) falls back to "All decks" and is forgotten. The new-card limit stays global across topics.
 - [x] Free practice mode, outside the schedule: random batches of 20 recognition cards of the topic (New included), "Again" brings the card back at the end of the batch, "Finish" always visible, summary with "Practice 20 more". Writes nothing.
 
-**Status:** done 2026-11-30, merged into `main` (local, not pushed). 407 tests, ~99.8% line coverage. Practice is a lazy chunk (6.2 KB).
+**Status:** done 2026-11-30, merged into `main`; deployed 2026-11-30 together with M5b (CI green). The iPhone manual checks below are still pending. 407 tests, ~99.8% line coverage. Practice is a lazy chunk (6.2 KB).
 Manual check on iPhone (installed Home Screen app):
 
 - Topic selector: the native picker opens, no zoom on focus, the due count changes with the topic — unverified
@@ -110,7 +110,7 @@ Manual check on iPhone (installed Home Screen app):
 - [ ] Theme (light / dark) — not started; may move out of M5.
 - [ ] Add Playwright (`npm run e2e`, WebKit + iPhone viewport) and the M4 review e2e: complete a session, reload, due count updated — not started.
 
-**Status:** writing done 2026-11-30 on `feat/m5-writing` (not merged yet). 470 tests, ~99.8% line coverage on domain/db/importers.
+**Status:** writing done 2026-11-30; merged into `main` and deployed 2026-11-30 (CI green). The canvas checks on the iPhone below are still pending. 470 tests, ~99.8% line coverage on domain/db/importers.
 The canvas and card face are a lazy chunk shared by review and practice (StudyCard, 6.4 KB). Theme and Playwright are still open.
 
 Canvas checks — covered by unit tests (fake 2D context, simulated Pointer Events), still to verify on the iPhone:
@@ -186,7 +186,7 @@ screen refreshes the preview instead of leaving the user stuck, a file whose rev
 one is rejected (logs are never rewritten), the card tie-break no longer looks at `createdAt` (associativity with
 damaged copies), and restoring a word picks the same duplicate the merge keeps.
 
-**Status:** done 2026-11-30, merged into `main` (local, not pushed). 571 tests, 99.85% line coverage. The
+**Status:** done 2026-11-30; merged into `main` and deployed 2026-12-01 (CI green). The iPhone manual checks below are still pending. 571 tests, 99.85% line coverage. The
 properties pass with 10,000 runs and three seeds; breaking the word tie-break still makes them fail. Two simulated devices merged both ways end with identical data (db test).
 Manual check on iPhone (installed Home Screen app):
 
@@ -213,7 +213,7 @@ Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, b
 - [x] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time" (done: only visible time counts, capped at 60 s)
 - [x] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
 
-**Status:** done 2026-12-01 on `feat/m4b` (not merged, not pushed). 761 tests, ~99.6% line coverage (domain, db,
+**Status:** done 2026-12-01; merged into `main` and deployed 2026-12-01 (CI green). 761 tests, ~99.6% line coverage (domain, db,
 importers). Settings tests were written first by the `test-writer` subagent from the spec (red before the
 implementation); stats, deferred fixes and the undo window were tested alongside the code. Settings is a lazy chunk.
 Not done: the iPhone manual checks below; `npm run test:hooks` (test-writer guard) is not in CI.
@@ -291,6 +291,11 @@ merge union + conflict checks for undos, and an `undo` op in the merge property 
       `mcp/`: `list_decks`, `due_summary`, `weak_words` (read the newest backup) and `propose_words` (CSV to
       `outbox/`). Usage in `docs/mcp.md`, threat model and rules in `docs/mcp-security.md`.
 - [ ] Try it in real use: register it in Claude Code (local scope), propose a deck, import it on the iPhone.
+
+**Status:** done 2026-12-01 on `feat/mcp-decks`; merged into `main` 2026-12-01, CI green (161 MCP tests, including a
+smoke test that starts the server and talks to it over stdio). The server is a local Node tool, not part of the
+deployed PWA. Still pending: the real-use trial above, and the two dependency items below.
+
 - [ ] Add `@modelcontextprotocol/client` (devDependency, exact `2.4.0`) for end-to-end protocol tests, once every
       dependency in its tree is at least 14 days old: `pkce-challenge` 5.0.2 → 2026-12-05, `cross-spawn` 7.1.2 →
       2026-12-13, `jose` 6.2.19 → 2026-12-14 (so not before **2026-12-14**). Also requires reviewing `cross-spawn`
