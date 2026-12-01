@@ -99,6 +99,11 @@ export default defineConfig([
     rules: { 'no-restricted-imports': 'off' },
   },
   {
+    // Build-time Node scripts (e.g. the third-party licences file). Never imported by src/.
+    files: ['scripts/**/*.ts'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     // Claude Code hook scripts: plain Node ESM.
     files: ['.claude/hooks/**/*.mjs'],
     extends: [js.configs.recommended],
