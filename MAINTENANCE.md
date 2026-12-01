@@ -139,6 +139,23 @@ Restricciones conocidas (también en `CLAUDE.md`):
 - Pendiente en `ROADMAP.md`: actualizar `cross-spawn` (aviso de seguridad, a partir del
   2026-12-12) y añadir `@modelcontextprotocol/client` (no antes del 2026-12-14).
 
+### Licencias de terceros al actualizar
+
+El build genera `THIRD_PARTY_LICENSES.txt` (se ve en la app en **Settings › Open-source
+licences**) con la licencia de cada paquete que acaba en el bundle. Casi todo se detecta solo,
+pero hay paquetes que el build no ve porque entran por otro camino. Están en una lista fija,
+`EXTRA_PACKAGES` en `scripts/licenses/thirdPartyLicenses.ts`:
+
+- **Al actualizar `vite-plugin-pwa`** (o Workbox): revisa los cuatro paquetes `workbox-*` de la
+  lista. Si el lockfile cambia sus versiones, falla `extraPackages.test.ts`; si el service worker
+  pasa a usar otros módulos de Workbox, falla `build.test.ts`. Actualiza la lista con lo que
+  diga el test.
+- **Al actualizar `tailwindcss`**: actualiza también su versión en la lista.
+- **Si el build falla con "has no LICENSE file and no copyright notice"**: un paquete nuevo del
+  bundle no trae su licencia. Busca el texto de la licencia antes de publicar (o quita la
+  dependencia); no desactives la comprobación.
+- Después, actualiza las tablas de [THIRD_PARTY.md](THIRD_PARTY.md) (no se generan solas).
+
 **GitHub Actions** están fijadas a un SHA de commit con la etiqueta en un comentario
 (`uses: actions/checkout@<sha> # v7.0.1`). Para actualizar una, busca el SHA de la etiqueta nueva y
 cambia ambos:
