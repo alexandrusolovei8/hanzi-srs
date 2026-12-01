@@ -34,6 +34,7 @@ function renderApp(ctx: ReturnType<typeof setupRepos>) {
       persistStorage={persistStorage}
       share={() => Promise.resolve('shared')}
       reviewTimings={{ tapGuardMs: 0 }}
+      loadLicenses={() => Promise.resolve('dexie 4.4.7 · License: Apache-2.0')}
     />,
   );
   return { persistStorage, user: userEvent.setup() };
@@ -135,6 +136,18 @@ describe('App navigation', () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^‹/u }));
     expect(await home()).toBeInTheDocument();
+  });
+
+  it('opens the open-source licences from Settings and returns to Settings', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Open-source licences' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Open-source licences' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText('Licence texts')).toHaveTextContent('dexie 4.4.7');
+    await user.click(screen.getByRole('button', { name: '‹ Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
   });
 
   it('leaving Settings reloads home with the new values', async () => {

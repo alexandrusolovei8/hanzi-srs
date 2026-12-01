@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LICENSES_FILE_NAME } from '../../src/platform/licensesFile.ts';
 import {
   bundledPackages,
   collectLicenses,
   EXTRA_PACKAGES,
+  LICENSES_FILE,
   listedPackages,
   packageOfModule,
   readPackageLicense,
@@ -38,6 +40,12 @@ function fakePackage(
   for (const [file, text] of Object.entries(files)) writeFileSync(path.join(dir, file), text);
   return dir;
 }
+
+describe('LICENSES_FILE', () => {
+  it('is the name the app loads (src/ cannot import scripts/, so the name is kept twice)', () => {
+    expect(LICENSES_FILE).toBe(LICENSES_FILE_NAME);
+  });
+});
 
 describe('packageOfModule', () => {
   it('finds the package of a file in node_modules, with Windows or POSIX separators', () => {
