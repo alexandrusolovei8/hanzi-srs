@@ -101,14 +101,31 @@ Settings screen, opened from home. One device-local value in `meta` (`settings`)
   message per invalid field ("Must be a whole number from 70 to 99") and saves nothing until all are valid. Every field
   is required (an empty input is invalid).
 - A stored value that fails validation (damaged data, older format) reads field by field: every invalid or missing field
-  falls back to its default. Nothing stored = all defaults (the M4a behavior).
+  falls back to its default. Nothing stored = all defaults (the M4a behavior). A stored desired retention is valid only
+  if it is a whole percent within the limits (0.85 is; 0.855 is not and reads as 0.90): `x * 100` within 1e-9 of an
+  integer from 70 to 99. The app only ever stores whole percents.
+- **Form.** Four labelled number inputs in the order of the table, prefilled with the stored values (desired retention
+  as a percent).
+  - Help text under two fields: "0 = no new cards" (New cards per day) and "0 = no reviews" (Maximum reviews per day).
+  - Note under Day cutoff hour: "Changing this changes what counts as today: today's counts and limits restart at the
+    new hour."
+  - **Save** is the primary button at the bottom (≥ 56 px); Enter in any field submits too. A valid save returns to home.
+  - An invalid field gets `aria-invalid="true"` and `aria-describedby` pointing at its message, which sits under the
+    field; the focus moves to the first invalid field. Nothing is saved.
+  - If saving fails (storage error), the screen stays open with the values as typed and says "Settings could not be
+    saved on this device. Try again."
+  - **Reset to defaults** (secondary button) fills the form with the defaults without saving; Save stores them.
+  - **Back** with unsaved changes (any field differs from the stored values, including after "Reset to defaults") asks
+    "Discard changes?" in an in-app dialog with "Discard" (back to home, nothing saved) and "Keep editing" (stay, values
+    kept). Without unsaved changes, Back goes home at once.
 - **Desired retention only affects future reviews.** Changing it does not move any due date: each card keeps the
   interval it was given and gets one computed with the new target the next time it is rated.
 - Changes apply from the next queue load (leaving Settings reloads the screens). A new cutoff hour moves the current
   study day immediately; a review session that no longer started within the new study day ends, as on any day change.
 - **Maximum reviews per day** counts the cards (per word and kind, `cardGroupKey`) rated in the study day whose
   pre-review state was Review, across all decks (like the new-card limit). When it is reached, no more Review-state
-  cards are queued that day; learning, relearning and new cards are not affected. The review screen's done state and
+  cards are queued that day; learning, relearning and new cards are not affected. When the limit cuts the due review
+  cards, the ones kept are those due earliest (the queue's usual order). The review screen's done state and
   the home screen say "Daily review limit reached (N). Change it in Settings" whenever review cards due today are held
   back by the limit.
 - The legacy `daySettings` meta key (never written by any version) is no longer read.
