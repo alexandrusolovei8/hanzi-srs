@@ -129,6 +129,17 @@ export default function ReviewScreen({
   const [guarded, setGuarded] = useState(false);
   /** Bumped every time a card is shown, to restart the guard even for the same card. */
   const [shownCount, setShownCount] = useState(0);
+  /** "Discard rating" was tapped: ask before dropping a rating whose save keeps failing. */
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const discardRef = useRef<HTMLButtonElement>(null);
+  const confirmingRef = useRef(false);
+  useEffect(() => {
+    // The question takes the focus on its safe answer; "Keep rating" gives it back to the button.
+    if (confirmDiscard) keepRef.current?.focus();
+    else if (confirmingRef.current) discardRef.current?.focus();
+    confirmingRef.current = confirmDiscard;
+  }, [confirmDiscard]);
 
   /** What is on screen, for actions that run after an await (state in their closure is old). */
   const stateRef = useRef<ReviewState | undefined>(undefined);
@@ -500,9 +511,25 @@ export default function ReviewScreen({
   }
 
   function retrySave() {
+    setConfirmDiscard(false);
     void enqueue(async () => {
       setError(undefined);
       await saveAndRefresh();
+    });
+  }
+
+  /** "Discard rating" (after the confirmation): a rating whose save keeps failing is dropped. */
+  function handleDiscard() {
+    setConfirmDiscard(false);
+    void enqueue(async () => {
+      const current = pendingRef.current;
+      if (current?.status !== 'failed') return;
+      current.settle('discarded');
+      setPending(undefined);
+      setError(undefined);
+      // Nothing was written: the card is due again and comes back with its answer hidden.
+      const next = await refresh(LOAD_FAILED, { preferCardId: current.rating.card.id });
+      if (next) setAnnouncement(`Rating discarded. ${remainingText(next)}`);
     });
   }
 
@@ -599,14 +626,52 @@ export default function ReviewScreen({
       {error && (
         <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 p-3">
           <p>{error}</p>
-          {pending?.status === 'failed' && (
-            <button
-              type="button"
-              onClick={retrySave}
-              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
-            >
-              Try again
-            </button>
+          {pending?.status === 'failed' && !confirmDiscard && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={retrySave}
+                className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+              >
+                Try again
+              </button>
+              <button
+                ref={discardRef}
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(true);
+                }}
+                className="min-h-11 touch-manipulation rounded-lg border border-red-700 font-medium text-red-700 dark:text-red-400"
+              >
+                Discard rating
+              </button>
+            </div>
+          )}
+          {pending?.status === 'failed' && confirmDiscard && (
+            <div role="group" aria-labelledby={`${id}-discard`} className="flex flex-col gap-2">
+              <p id={`${id}-discard`} className="font-medium">
+                Discard this rating? It will not be saved, and the card will be shown again.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  ref={keepRef}
+                  type="button"
+                  onClick={() => {
+                    setConfirmDiscard(false);
+                  }}
+                  className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+                >
+                  Keep rating
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscard}
+                  className="min-h-11 touch-manipulation rounded-lg bg-red-700 font-medium text-white"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}

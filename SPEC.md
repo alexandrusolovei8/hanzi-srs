@@ -172,7 +172,9 @@ Settings screen, opened from home. One device-local value in `meta` (`settings`)
   one place: every screen other than review is shown inside a gate (`SaveGate`) that waits on the barrier first.
 - If the card changed in the database since it was shown (another tab, a merge), the pending rating is not saved and
   the screen says "This card changed elsewhere; your rating was not saved." A failed save keeps the rating pending and
-  shows the error with "Try again"; "Back" waits for the save and stays on the screen if it fails.
+  shows the error with "Try again"; "Back" waits for the save and stays on the screen if it fails. If the save keeps
+  failing, "Discard rating" drops it after a confirmation ("Discard this rating?", the focus on "Keep rating"): nothing
+  is written, the card shows again, and leaving afterwards shows no failure notice (it was discarded on purpose).
 - **Known limit:** if the system ends the app while a rating is pending (e.g. iOS kills it in the background before the
   save on `visibilitychange`/`pagehide` completes), that one rating is lost. At most one rating can be pending.
 - **Answer time.** `durationMs` counts only the time the page was visible between showing the card and rating it, and

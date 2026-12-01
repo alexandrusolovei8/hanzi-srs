@@ -1067,3 +1067,51 @@ describe('ReviewScreen — real timings: 5-second undo window, 400 ms tap guard'
     expect(await db.reviewLogs.count()).toBe(1);
   });
 });
+
+describe('ReviewScreen — a save that keeps failing (SPEC §5 "Review session")', () => {
+  const TWO_WORDS = [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+  const LONG = 60 * MINUTE;
+
+  it('"Discard rating" asks first, then drops the rating and lets the user leave', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    vi.spyOn(repos.review, 'commit').mockResolvedValue(
+      err({ kind: 'write-failed', message: 'QuotaExceededError' }),
+    );
+    const barrier = createSaveBarrier();
+    const { user, onHome } = renderScreen(repos, deps.clock, {
+      undoWindowMs: LONG,
+      saveBarrier: barrier,
+    });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    await user.click(screen.getByRole('button', { name: /Home/u })); // fails: stays
+    await user.click(await screen.findByRole('button', { name: 'Try again' })); // fails again
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+    expect(onHome).not.toHaveBeenCalled();
+
+    // First tap only asks; the safe choice has the focus.
+    await user.click(screen.getByRole('button', { name: 'Discard rating' }));
+    const confirm = screen.getByRole('group', { name: /Discard this rating\?/u });
+    expect(within(confirm).getByRole('button', { name: 'Keep rating' })).toHaveFocus();
+    await user.click(within(confirm).getByRole('button', { name: 'Keep rating' }));
+    expect(screen.queryByRole('group', { name: /Discard this rating\?/u })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Discard rating' })).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be saved'); // still kept
+
+    await user.click(screen.getByRole('button', { name: 'Discard rating' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    // Not saved: the card is due again and comes back with its answer hidden.
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    expect(screen.queryByText('Rated Good')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Rating discarded');
+    expect(await db.reviewLogs.count()).toBe(0);
+
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    expect(await barrier.settled()).toBe('saved'); // discarded on purpose: no failure notice
+  });
+});
