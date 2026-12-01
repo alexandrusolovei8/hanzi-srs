@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from './App.tsx';
@@ -366,5 +366,37 @@ describe('App — undo window (SPEC §5 "Review session")', () => {
       await screen.findByText('Reviewed today: 1 card · 1 rating (all decks)'),
     ).toBeInTheDocument();
     expect(screen.queryByText('Your last rating could not be saved.')).toBeNull();
+  });
+
+  it('uses the real timings when none are given: the rating is saved 5 seconds after the tap', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const ctx = setupRepos();
+      await importWords(ctx.repos, '一', '二');
+      render(
+        <App
+          repos={ctx.repos}
+          clock={ctx.deps.clock}
+          timeZone="UTC"
+          persistStorage={() => Promise.resolve(true)}
+        />,
+      );
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      await user.click(await screen.findByRole('button', { name: 'Start review' }));
+      const show = await screen.findByRole('button', { name: 'Show answer' });
+      await waitFor(() => {
+        expect(show).not.toHaveAttribute('aria-disabled'); // the 400 ms guard is on
+      });
+      await rate(user, 'Easy');
+      expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(4800));
+      expect(await ctx.db.reviewLogs.count()).toBe(0);
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      await waitFor(async () => {
+        expect(await ctx.db.reviewLogs.count()).toBe(1);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

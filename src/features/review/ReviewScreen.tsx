@@ -478,8 +478,12 @@ export default function ReviewScreen({
     }
   }
 
+  /**
+   * Not held by the double-tap guard: Undo is a button that appears with the next card, not one
+   * that a second tap on a grade could land on, and a quick Undo is the point of the window.
+   */
   function handleUndo() {
-    if (pendingRef.current?.status !== 'waiting' || guarded) return;
+    if (pendingRef.current?.status !== 'waiting') return;
     stopCountdown();
     void enqueue(async () => {
       const current = pendingRef.current;
@@ -625,7 +629,6 @@ export default function ReviewScreen({
           {undoable && (
             <button
               type="button"
-              aria-disabled={guarded || undefined}
               onClick={handleUndo}
               onFocus={pauseCountdown}
               onBlur={resumeCountdown}

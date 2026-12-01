@@ -11,6 +11,7 @@ import { createTestDb } from '../../db/test-utils/testDb.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
 import ReviewScreen from './ReviewScreen.tsx';
 import { createSaveBarrier, type SaveBarrier } from './saveBarrier.ts';
+import { TAP_GUARD_MS, UNDO_WINDOW_MS } from './timing.ts';
 
 const MINUTE = 60_000;
 
@@ -39,8 +40,8 @@ function renderScreen(
   clock: ReturnType<typeof setupRepos>['deps']['clock'],
   props: {
     schedulerFactory?: SchedulerFactory;
-    tapGuardMs?: number;
-    undoWindowMs?: number;
+    tapGuardMs?: number | undefined;
+    undoWindowMs?: number | undefined;
     saveBarrier?: SaveBarrier;
   } = {},
 ) {
@@ -571,7 +572,9 @@ describe('ReviewScreen — undo window (SPEC §5 "Review session")', () => {
     await waitFor(async () => {
       expect(await db.reviewLogs.count()).toBe(1);
     });
-    expect(screen.getByText('Rated Easy')).toBeInTheDocument(); // the second one is pending
+    // The second one becomes pending after the first is saved (the actions run one after another).
+    expect(await screen.findByText('Rated Easy')).toBeInTheDocument();
+    expect(await db.reviewLogs.count()).toBe(1);
   });
 
   it('Back saves the pending rating before going home', async () => {
@@ -971,5 +974,96 @@ describe('ReviewScreen — the save barrier sees every pending rating (SPEC §5 
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('你好')).toBeInTheDocument();
     expect(await barrier.settled()).toBe('saved');
+  });
+});
+
+describe('ReviewScreen — real timings: 5-second undo window, 400 ms tap guard', () => {
+  const TWO_WORDS = [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+  /** The screen's own defaults: undefined props fall back to UNDO_WINDOW_MS and TAP_GUARD_MS. */
+  const REAL = { undoWindowMs: undefined, tapGuardMs: undefined };
+
+  it('the defaults are a 5-second window and a 400 ms guard', () => {
+    expect(UNDO_WINDOW_MS).toBe(5000);
+    expect(TAP_GUARD_MS).toBe(400);
+  });
+
+  it('a rating stays undoable for 5 seconds and is saved when they end', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const { repos, deps, db } = await setup(TWO_WORDS);
+      renderScreen(repos, deps.clock, REAL);
+      const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+      await waitFor(async () => {
+        expect(await showAnswer()).not.toHaveAttribute('aria-disabled');
+      });
+      await revealed(user);
+      await user.click(screen.getByRole('button', { name: 'Good' }));
+      expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+
+      await act(() => vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS - 200));
+      expect(await db.reviewLogs.count()).toBe(0);
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      await waitFor(async () => {
+        expect(await db.reviewLogs.count()).toBe(1);
+      });
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Undo is not held by the 400 ms guard: tapped at once, it brings the card back', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, REAL);
+    await waitFor(async () => {
+      expect(await showAnswer()).not.toHaveAttribute('aria-disabled');
+    });
+    await revealed(user);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Good' })).not.toHaveAttribute('aria-disabled');
+    });
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    // The next card is still inside its guard…
+    expect(await showAnswer()).toHaveAttribute('aria-disabled', 'true');
+    // …but Undo is not: it is a new button, so a double tap on a grade cannot land on it.
+    expect(undo).not.toHaveAttribute('aria-disabled');
+    await user.click(undo);
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('a double tap on "Done" ends the session once', async () => {
+    const { repos, deps } = await setup();
+    const finish = vi.spyOn(repos.review, 'finishSession');
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: UNDO_WINDOW_MS });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    const done = await screen.findByRole('button', { name: 'Done' });
+    await user.dblClick(done);
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(finish).toHaveBeenCalledOnce();
+    expect(onHome).toHaveBeenCalledOnce();
+  });
+
+  it('a double tap on Back leaves once', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: UNDO_WINDOW_MS });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    await user.dblClick(screen.getByRole('button', { name: /Home/u }));
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(onHome).toHaveBeenCalledOnce();
+    expect(await db.reviewLogs.count()).toBe(1);
   });
 });
