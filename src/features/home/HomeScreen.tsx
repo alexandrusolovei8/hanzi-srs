@@ -3,8 +3,9 @@ import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
+import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
-export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge';
+export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge' | 'settings';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
@@ -18,6 +19,13 @@ function dueText({ queue }: ReviewOverview): string {
   const n = queue.cards.length;
   if (n > 0) return n === 1 ? '1 card due' : `${String(n)} cards due`;
   return queue.waitUntil === undefined ? 'Nothing due right now' : 'Learning cards due later today';
+}
+
+const plural = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+
+/** SPEC §5 "Statistics": cards (per word and kind) and ratings of the study day, all decks. */
+function reviewedText({ reviewedToday }: ReviewOverview): string {
+  return `Reviewed today: ${plural(reviewedToday.cards, 'card')} · ${plural(reviewedToday.ratings, 'rating')} (all decks)`;
 }
 
 /** What the home screen reads on every refresh. */
@@ -150,6 +158,14 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
                   {counts.new} new · {counts.learning} learning · {counts.review} to review
                 </p>
               )}
+              <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                {reviewedText(overview)}
+              </p>
+              {overview.queue.reviewLimitReached !== undefined && (
+                <p className="font-medium">
+                  {reviewLimitMessage(overview.queue.reviewLimitReached)}
+                </p>
+              )}
             </>
           ) : (
             <p>Loading…</p>
@@ -197,6 +213,15 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           }}
           share={share}
         />
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('settings');
+          }}
+          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+        >
+          Settings
+        </button>
       </div>
     </div>
   );

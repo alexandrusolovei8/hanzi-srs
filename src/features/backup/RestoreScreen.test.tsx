@@ -144,3 +144,22 @@ describe('RestoreScreen', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+describe('RestoreScreen — dates (SPEC §5 "Backup format": Restore)', () => {
+  it("shows the backup's creation time in the app's time zone", async () => {
+    const other = setupRepos();
+    await addWords(other.repos, 'HSK 1', ['你好']);
+    const { json, name } = await other.repos.backup.createFile('UTC');
+    const ctx = setupRepos();
+    // A zone whose date differs from UTC's at the fake clock's time, so the check is meaningful.
+    const timeZone = 'Pacific/Kiritimati';
+    render(<RestoreScreen backup={ctx.repos.backup} timeZone={timeZone} onClose={vi.fn()} />);
+    const user = userEvent.setup();
+    await user.upload(fileInput(), new File([json], name, { type: 'application/json' }));
+
+    const createdAt = other.deps.clock.now();
+    const inZone = new Date(createdAt).toLocaleString(undefined, { timeZone });
+    expect(inZone).not.toBe(new Date(createdAt).toLocaleString(undefined, { timeZone: 'UTC' }));
+    expect(await screen.findByText(`Created ${inZone}`)).toBeInTheDocument();
+  });
+});

@@ -286,9 +286,13 @@ describe('MergeScreen', () => {
     expect(
       await screen.findByText(/would now hide words you have not confirmed: 书/u),
     ).toBeInTheDocument();
-    expect(await screen.findByRole('region', { name: 'Check before merging' })).toHaveTextContent(
-      /hidden on both devices .*: 书/u,
-    );
+    // The error shows first; the refreshed preview replaces the old one after another read, so
+    // wait for the region's new content (findByRole alone would match the old region at once).
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Check before merging' })).toHaveTextContent(
+        /hidden on both devices .*: 书/u,
+      );
+    });
     await user.click(screen.getByRole('checkbox', { name: /these words will become inactive/u }));
     await user.click(screen.getByRole('button', { name: 'Merge' }));
     expect(await screen.findByText('✓ Backup merged')).toBeInTheDocument();

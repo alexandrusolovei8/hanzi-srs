@@ -22,7 +22,9 @@
 | Free practice | Practice outside the schedule, no consequences (no FSRS, no ReviewLog). Stroke-order checking (Hanzi Writer): future version.              |
 | Topic         | A topic is a deck. Home selects all decks or one; review and free practice follow it.                                                      |
 | Backup        | Export/import full JSON backup with `schemaVersion`. Periodic reminder. Import can merge with existing data.                               |
-| Stats         | Due today, reviewed today, streak (days).                                                                                                  |
+| Stats         | Due today, reviewed today (M4b, §5 "Statistics"); streak (days) later.                                                                     |
+| Settings      | Desired retention, new cards per day, maximum reviews per day, day cutoff hour (M4b, §5 "Settings"). Device-local.                         |
+| Undo          | Undo the last rating within a few seconds; the rating is saved only when the window closes (M4b, §5 "Review session").                     |
 | Theme         | Light / dark.                                                                                                                              |
 
 Future version: CC-CEDICT dictionary (§6) and Hanzi Writer (stroke-checked production cards and stroke-order practice).
@@ -55,7 +57,8 @@ Card      { id, wordId, kind: 'recognition' | 'production',
             createdAt, updatedAt, deletedAt? }
 ReviewLog { id, cardId, rating, reviewedAt, durationMs,
             fsrs: { state, dueAt, lastReviewAt?, stability, stabilityFast, difficulty,
-                    scheduledDays, learningStep },   // pre-review snapshot (enables undo)
+                    scheduledDays, learningStep },   // pre-review snapshot (history; a future
+                                                     // persistent undo could use it, ROADMAP)
             createdAt, updatedAt }                   // append-only: never updated or deleted
 ```
 
@@ -83,6 +86,116 @@ stays global across topics.
 cards that pass the same eligibility as the queue, without the sibling rule). Random batches of 20, read in one read-only
 transaction; the session lives in memory only. "Again" sends the card to the end of the batch; "Finish" is always available.
 
+### Settings
+
+Settings screen, opened from home. One device-local value in `meta` (`settings`); the time zone is always the browser's.
+
+| Setting                 | Default | Limits                                       | Effect                                                 |
+| ----------------------- | ------- | -------------------------------------------- | ------------------------------------------------------ |
+| Desired retention       | 90 %    | integer percent 70–99 (stored as 0.70–0.99)  | FSRS target recall probability of the **next** reviews |
+| New cards per day       | 20      | integer 0–200 (0 = no new cards)             | the shared new-card limit                              |
+| Maximum reviews per day | 200     | integer 0–9999 (0 = no review cards)         | cap on Review-state cards per study day                |
+| Day cutoff hour         | 4       | integer 0–23 (local hour, browser time zone) | when a new study day starts                            |
+
+- Validation (`domain/settings.ts`, pure): each field must be a finite integer within its limits; the form shows one
+  message per invalid field ("Must be a whole number from 70 to 99") and saves nothing until all are valid. Every field
+  is required (an empty input is invalid).
+- A stored value that fails validation (damaged data, older format) reads field by field: every invalid or missing field
+  falls back to its default. Nothing stored = all defaults (the M4a behavior). A stored desired retention is valid only
+  if it is a whole percent within the limits (0.85 is; 0.855 is not and reads as 0.90): `x * 100` within 1e-9 of an
+  integer from 70 to 99. The app only ever stores whole percents; a valid stored value is read normalized to
+  `round(x * 100) / 100` (0.7 + 1e-12 reads as exactly 0.70).
+- **Form.** Four labelled number inputs in the order of the table, prefilled with the stored values (desired retention
+  as a percent).
+  - Help text under two fields: "0 = no new cards" (New cards per day) and "0 = no reviews" (Maximum reviews per day).
+  - Note under Day cutoff hour: "Changing this changes what counts as today: today's counts and limits restart at the
+    new hour."
+  - Each input's `aria-describedby` lists its help text or note (when it has one) and, when invalid, its error message.
+  - **Save** is the primary button at the bottom (≥ 56 px); Enter in any field submits too. A valid save returns to home.
+  - An invalid field gets `aria-invalid="true"` and `aria-describedby` pointing at its message, which sits under the
+    field; the focus moves to the first invalid field. Nothing is saved.
+  - If saving fails (storage error), the screen stays open with the values as typed and says "Settings could not be
+    saved on this device. Try again." The message is cleared when Save is pressed again.
+  - **Reset to defaults** (secondary button) fills the form with the defaults without saving; Save stores them.
+  - Only Save submits the form: "Reset to defaults" and the dialog's buttons are `type="button"`.
+  - **Back** with unsaved changes (any field differs from the stored values, including after "Reset to defaults") asks
+    "Discard changes?" in an in-app dialog with "Discard" (back to home, nothing saved) and "Keep editing" (stay, values
+    kept). Without unsaved changes, Back goes home at once.
+  - The dialog has `role="alertdialog"`, is labelled by its "Discard changes?" text and gets the focus on "Keep
+    editing" when it opens. Escape works as "Keep editing". When it closes without leaving the screen, the focus goes
+    back to the Back button.
+- **Desired retention only affects future reviews.** Changing it does not move any due date: each card keeps the
+  interval it was given and gets one computed with the new target the next time it is rated.
+- Changes apply from the next queue load (leaving Settings reloads the screens). A new cutoff hour moves the current
+  study day immediately; a review session that no longer started within the new study day ends, as on any day change.
+- **Maximum reviews per day** counts the cards (per word and kind, `cardGroupKey`) rated in the study day whose
+  pre-review state was Review, across all decks (like the new-card limit). When it is reached, no more Review-state
+  cards are queued that day; learning, relearning and new cards are not affected. When the limit cuts the due review
+  cards, the ones kept are those due earliest. The queue orders cards by `dueAt`, then `createdAt`, then `id`, so
+  the cut is deterministic. The review screen's done state and
+  the home screen say "Daily review limit reached (N). Change it in Settings" whenever review cards due today are held
+  back by the limit.
+- The legacy `daySettings` meta key (never written by any version) is no longer read.
+- **Device-local, not in backups or merges.** Consequences, shown on the screen as "Saved on this device only — not in
+  backups. Use the same values on every device.":
+  - Different desired retention on two devices: each card follows the interval of the device that rated it last (the
+    merge keeps the latest review's state), so intervals mix; nothing conflicts.
+  - The new-card and review limits count the merged logs, so after a merge both devices' ratings count toward each
+    device's limit; with different cutoff hours the "study day" starts at different times and today's counts differ.
+  - Restoring a backup on a new device starts with the defaults; Restore, Merge and "Undo merge" never change settings.
+
+### Review session
+
+- **Undo window.** A rating is not saved at once: it becomes **pending** for 5 seconds, and the screen shows
+  "Undo" (with the grade given) next to the next card. Undo discards the pending rating — nothing is written, the
+  card shows again with its answer hidden.
+- **Undo notice, accessibly.** The notice ("Rated Good · Undo") is announced through an `aria-live="polite"` region; it
+  never moves the focus. The 5-second countdown pauses while the Undo button has the focus (keyboard or screen reader)
+  and resumes, with the time it had left, when the focus leaves it.
+- The pending rating is saved (card + ReviewLog in one transaction, as before) as soon as any of these happens: the
+  5-second window ends; the user rates the next card (the pending one is saved first); "Back" or "Finish"; the screen
+  unmounts; the page becomes hidden (`visibilitychange` → `hidden`) or `pagehide` fires. A rating that becomes pending
+  while the page is hidden (it was hidden during the tap's computation) is saved at once, with no undo window. Once
+  saving has started, Undo is no longer offered.
+- The saved log keeps the moment of the rating: `reviewedAt` and the card's new scheduling are computed at the tap,
+  not at the save, so a delayed save changes nothing.
+- While a rating is pending, the queue is built as if it were saved: the card is excluded in its pre-rating state and
+  counts in its new one (e.g. Again on a learning card: it comes back when its 1-minute step is due, or earlier by the
+  learn-ahead rule when nothing else is left), and the pending log counts for the new-card limit, the review limit,
+  the sibling rule, the session summary and the statistics (each one has its own test).
+- **Data operations wait for the pending save.** Each pending rating is registered with the App's save barrier the
+  moment it is created, and ends there when it is saved, undone or discarded, or lost (refused as stale, or its save
+  failed with the review screen gone). Export, Merge (preview and apply), Restore (preview and apply), "Undo merge" and
+  CSV import (preview and commit), and the home counts, first wait until every tracked rating has **ended**, so they
+  never read or replace the data under it. If one was lost, they go on and the screen says "Your last rating could not
+  be saved." (tested for both outcomes); a failed save that a retry then saved counts as saved. The App does this in
+  one place: every screen other than review is shown inside a gate (`SaveGate`) that waits on the barrier first.
+- If the card changed in the database since it was shown (another tab, a merge), the pending rating is not saved and
+  the screen says "This card changed elsewhere; your rating was not saved." A failed save keeps the rating pending and
+  shows the error with "Try again"; "Back" waits for the save and stays on the screen if it fails. If the save keeps
+  failing, "Discard rating" drops it after a confirmation ("Discard this rating?", the focus on "Keep rating"): nothing
+  is written, the card shows again, and leaving afterwards shows no failure notice (it was discarded on purpose).
+- **Known limit:** if the system ends the app while a rating is pending (e.g. iOS kills it in the background before the
+  save on `visibilitychange`/`pagehide` completes), that one rating is lost. At most one rating can be pending.
+- **Answer time.** `durationMs` counts only the time the page was visible between showing the card and rating it, and
+  is capped at 60 s (Anki's default), so a locked phone or a forgotten tab does not inflate the session "Time".
+- **Double tap.** The grade buttons and "Show answer" are disabled while a save runs and for 400 ms after a new card
+  appears, so a second tap cannot land on the next card. "Undo" is not held by that guard (it is not where a grade
+  was, and a quick Undo is the point of the window). Back and Done act once: a second tap while the first one runs
+  does nothing. During those 400 ms the buttons are `aria-disabled` and
+  ignore taps but are not dimmed (it would flash on every card); during a save they are `disabled`.
+
+### Statistics
+
+Home shows, for the current study day:
+
+- **Due today**: the queue counts for the selected topic (new · learning · to review), after the new-card and review
+  limits.
+- **Reviewed today**: cards rated (per word and kind, `cardGroupKey`, with a lookup that includes inactive cards, so
+  duplicates deactivated by a merge count once) and ratings given, across all decks, e.g.
+  "Reviewed today: 12 cards · 15 ratings (all decks)". Computed in `domain/` from today's ReviewLogs plus the pending
+  rating, if any (home reads them after the pending save settles, see "Review session").
+
 **FSRS alignment** (installed `ts-fsrs` 6.0.0; its resolved public types were diffed against 6.0.1 and are identical, 2026-11-28): field names follow ts-fsrs v6
 (`dueAt`, `lastReviewAt`, `scheduledDays`, `learningStep`, `stabilityFast`); model is **FSRS-7**
 (`DefaultScheduler` default). v5's `elapsed_days` no longer exists — derive it from timestamps.
@@ -90,7 +203,7 @@ transaction; the session lives in memory only. "Again" sends the card to the end
 (ts-fsrs `Manual` 0 is not used). Dates are stored as epoch ms; the M4 adapter converts to/from `Date`.
 `scheduleStatus` is not stored (derived from `state`).
 Scheduler: `src/domain/scheduler.ts` is the port; `src/domain/fsrs/tsFsrsScheduler.ts` is the only module that
-imports ts-fsrs (lazy chunk). Desired retention 0.90, fuzz on, learning steps 1m/10m with
+imports ts-fsrs (lazy chunk). Desired retention from Settings (default 0.90), fuzz on, learning steps 1m/10m with
 `allowModelOverride: false` (the FSRS-7 default `true` lets Good graduate a new card straight to Review).
 
 ### Importer contract
@@ -129,7 +242,8 @@ Pipeline: `parse → enrich → preview → commitImport` (dedupe, one transacti
   accepts files) or downloaded otherwise. `lastExportAt` is stored in the device-local `meta` table only when the file left the
   app (not on a cancelled share). Home shows "Last backup: N days ago" and warns after 7 days or if there was none.
 - **Restore** (screen behind the backup panel): file read with a 50 MB limit and strict UTF-8 → same migrate + validate as
-  import → preview of the backup and of the data it deletes → explicit checkbox → one-transaction import.
+  import → preview of the backup and of the data it deletes → explicit checkbox → one-transaction import. Dates on the
+  screen (the backup's creation time) use the app's time zone, like the Merge screen.
 
 ### Merge
 

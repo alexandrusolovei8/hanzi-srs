@@ -177,7 +177,7 @@ reproduced it first. Open or deferred:
       Deferred because it needs measuring on a real device first (no data near that size yet, ~100k logs fit in
       50 MB) and the merge is atomic, so a crash loses nothing. Options: parse once and keep the parsed backup,
       drop the text after the preview, build the snapshot without an extra copy.
-- [ ] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
+- [x] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
       time zone.
 
 Second code review (2026-11-30, whole branch): 4 important and 4 minor findings fixed, each with a test that
@@ -201,10 +201,85 @@ Manual check on iPhone (installed Home Screen app):
 
 ## M4b — Settings & review polish
 
-- [ ] Settings screen (new cards per day, day cutoff, desired retention)
-- [ ] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
-- [ ] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
-- [ ] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
+Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, before the tests).
+
+- [x] Settings screen (desired retention, new cards per day, maximum reviews per day, day cutoff), device-local in `meta`
+- [x] Home statistics: due today, reviewed today (per word and kind, all decks)
+- [x] Undo the last rating: 5-second window with the rating pending (not saved yet); saved on timeout, next rating,
+      Back/Finish, unmount, `visibilitychange` hidden and `pagehide`. Known limit: if the system ends the app while a
+      rating is pending, that rating is lost.
+- [x] RestoreScreen: show the backup date in the app's time zone (it uses the browser's)
+- [x] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears (done: 400 ms guard, `aria-disabled`, taps ignored)
+- [x] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time" (done: only visible time counts, capped at 60 s)
+- [x] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
+
+**Status:** done 2026-12-01 on `feat/m4b` (not merged, not pushed). 761 tests, ~99.6% line coverage (domain, db,
+importers). Settings tests were written first by the `test-writer` subagent from the spec (red before the
+implementation); stats, deferred fixes and the undo window were tested alongside the code. Settings is a lazy chunk.
+Not done: the iPhone manual checks below; `npm run test:hooks` (test-writer guard) is not in CI.
+
+- Flaky test, 2026-12-01: `MergeScreen` "is never stuck when the merge would now hide a word the preview did not
+  list" failed 3 of 30 runs alone. A race in the test, not in the screen: after `unconfirmed-hiding` the screen shows
+  the error, then (busy, actions disabled) replaces the preview after another read; the test read the old region's
+  text once. Fixed by waiting for the region's new content (same assertion). After the fix: 30/30 alone, 5/5 full
+  suite with coverage (all that fit in the 10-minute budget).
+
+Review-screen concurrency, from three code reviews (2026-12-01). The reviews' line numbers did not match
+`ReviewScreen.tsx`, so each finding was treated as a hypothesis and reproduced with a failing test first; all of them
+reproduced. Fixed with one structural change instead of patches: every action (rate, Undo, Back, Done, retries,
+reloads, the timed save) runs in one serial queue; a "closed" check after every await stops state updates, database
+calls and reloads once the screen is gone; the card and the finished state are read after the awaits.
+
+- [x] `prepare` used the stored card's `updatedAt` as the stale reference: a card rated in another tab after it was
+      shown was rated again (now: the shown card's `updatedAt`, refused as stale)
+- [x] Back/Done during `prepare` left home and the rating was saved later, unwatched; Undo before the next card loaded
+      was overwritten by that load; a stale save after unmount reloaded (`review.load` writes); after a stale save the
+      old closure rated the next card; Back on the summary decided "finished" from the state before the save
+- [x] The save barrier learned about a rating only when its save started (a gate rendered before the review screen's
+      unmount saw nothing); a failed save retried successfully still showed "could not be saved" (now: tracked from
+      creation, settled once as saved / discarded / failed)
+- [x] A rating created while the page was hidden waited its undo window with frozen timers (now: saved at once)
+- [x] Undo was held by the 400 ms tap guard; Back/Done could run twice (now: Undo unguarded, Back/Done act once)
+- [x] A save that kept failing trapped the user on the screen (now: "Discard rating" with a confirmation)
+- [x] Tests with the real timings (5 s window, 400 ms guard) via fake timers, in the screen and in the App
+- [x] test-writer guard documented as a barrier, not a sandbox (a test it writes runs arbitrary Node code)
+
+Deferred from the same reviews:
+
+- [ ] The ts-fsrs scheduler is rebuilt after every rating: `setShown(undefined)` makes `desiredRetention` undefined
+      for a moment, so the effect runs the factory again; one failed rebuild sets "scheduler could not be loaded" for
+      the rest of the session. Keep the last known retention.
+- [ ] Focus is lost after rating (the grade group disappears) and after Undo (the button disappears): keyboard and
+      VoiceOver users start again from the top. Move the focus to a stable place (the card or "Show answer").
+- [ ] A "changed elsewhere" save refused by the timed save reloads the queue and hides an answer already revealed on
+      the next card (and restarts its answer timer). Keep the shown card when it is still first in the queue.
+
+Manual check on iPhone (installed Home Screen app), settings:
+
+- Settings buttons: Save at the bottom is ≥ 56 px and reachable one-handed; Reset to defaults and Back easy to hit; no zoom
+  when a number field gets the focus; the numeric keypad opens — unverified
+- "Discard changes?" with a hardware keyboard: the focus starts on "Keep editing", Escape keeps editing, the focus goes
+  back to Back — unverified
+- "Discard changes?" with VoiceOver: announced as an alert with its title, the focus lands on "Keep editing", swiping does
+  not leave the dialog; field help and error messages are read with each field — unverified
+
+Manual check on iPhone (installed Home Screen app), review:
+
+- Undo: the notice and its button are reachable one-handed and do not cover the grade buttons; a fast double tap on a
+  grade does not reveal the next card — unverified
+- VoiceOver announces "Rated Good · Undo" without moving the focus; with the focus on Undo the rating is not saved
+  until it leaves — unverified
+- Lock the phone or switch apps right after a rating: reopen, the rating is saved (count on home) — unverified
+- Kill the app from the app switcher right after a rating: at most that rating is lost (documented limit) — unverified
+- Leave the phone locked on a card for minutes, then rate: the session "Time" grows by the visible time only — unverified
+
+**Option A, not chosen (2026-12-01): persistent undo.** An append-only `reviewUndos` table (compensating event per
+undone ReviewLog, new UUID, never rewriting the log), the card restored from the log's pre-review snapshot
+(`reps − 1`, `lapses − 1` after Again on Review) and a `Card.undoneAt` field so the merge's FSRS order becomes "latest
+FSRS change wins" (`max(lastReviewAt, undoneAt)`; restoring inside the merge normalization is not associative). It
+would allow undo after a restart and several levels, but needs IndexedDB v3, backup format v2 with a migration,
+merge union + conflict checks for undos, and an `undo` op in the merge property tests. Revisit if the 5-second window
+(option B) proves too short in real use.
 
 ## Real use
 

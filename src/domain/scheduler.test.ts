@@ -91,6 +91,14 @@ describe('rateCard', () => {
     expect(result.value.log.durationMs).toBe(0);
   });
 
+  it('caps durationMs at 60 s (SPEC §5 "Review session": answer time)', () => {
+    const deps = fakeDeps(fakeClock(T0));
+    const card = makeCard(deps, 'word-1');
+    const result = rateCard(stubScheduler, deps, card, Grade.Good, 10 * 60_000);
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.value.log.durationMs).toBe(60_000);
+  });
+
   it('propagates scheduler errors and builds nothing', () => {
     const failing: Scheduler = {
       review: () => err({ kind: 'invalid-card', message: 'NaN stability' }),

@@ -1,9 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { CardState, type Card } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import type { Repositories } from '../../db/repositories/index.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
+import { makeReviewLog } from '../../domain/test-utils/fixtures.ts';
 import { HomeScreen } from './HomeScreen.tsx';
 
 const candidate = (hanzi: string): ImportCandidate => ({
@@ -162,5 +164,96 @@ describe('HomeScreen — topic selector', () => {
 
     await user.selectOptions(await topicSelect(), 'HSK 1');
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be saved');
+  });
+});
+
+describe('HomeScreen — daily review limit (SPEC §5 "Settings")', () => {
+  const DAY_MS = 24 * 60 * 60_000;
+  const LIMIT_MESSAGE = /Daily review limit reached \(1\)\. Change it in Settings/u;
+
+  /** Two words whose recognition cards are Review-state cards due since yesterday. */
+  async function twoReviewsDue(ctx: ReturnType<typeof setupRepos>) {
+    await importDeck(ctx.repos, 'HSK 1', '一', '二');
+    const now = ctx.deps.clock.now();
+    const cards = (await ctx.repos.cards.listActive())
+      .filter((c) => c.kind === 'recognition')
+      .map((c) => ({
+        ...c,
+        state: CardState.Review,
+        dueAt: now - DAY_MS,
+        lastReviewAt: now - 11 * DAY_MS,
+        stability: 10,
+        difficulty: 5,
+        scheduledDays: 10,
+        reps: 3,
+      }));
+    await ctx.db.cards.bulkPut(cards);
+  }
+
+  it('says the limit was reached when review cards due today are held back', async () => {
+    // SPEC §5 Settings: home says "Daily review limit reached (N). Change it in Settings".
+    const ctx = setupRepos();
+    await twoReviewsDue(ctx);
+    unwrap(
+      await ctx.repos.settings.save({
+        desiredRetention: 90,
+        newPerDay: 20,
+        maxReviewsPerDay: 1,
+        cutoffHour: 4,
+      }),
+    );
+    renderHome(ctx);
+    expect(await screen.findByText(LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText('1 card due')).toBeInTheDocument();
+  });
+
+  it('says nothing about the limit when no review card is held back', async () => {
+    const ctx = setupRepos();
+    await twoReviewsDue(ctx);
+    renderHome(ctx);
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+    expect(screen.queryByText(/Daily review limit reached/u)).not.toBeInTheDocument();
+  });
+});
+
+describe('HomeScreen — reviewed today (SPEC §5 "Statistics")', () => {
+  async function rateAt(ctx: ReturnType<typeof setupRepos>, cards: readonly Card[]) {
+    const now = ctx.deps.clock.now();
+    await ctx.db.reviewLogs.bulkAdd(
+      cards.map((card, i) => makeReviewLog(ctx.deps, card, { reviewedAt: now - 1000 * (i + 1) })),
+    );
+  }
+
+  it('shows the cards and ratings of the study day across all decks', async () => {
+    const ctx = setupRepos();
+    await importDeck(ctx.repos, 'HSK 1', '一');
+    const food = await importDeck(ctx.repos, 'Food', '米');
+    const [a, b] = (await ctx.repos.cards.listActive()).filter((c) => c.kind === 'recognition');
+    if (!a || !b) throw new Error('setup');
+    await rateAt(ctx, [a, b, a]);
+    unwrap(await ctx.repos.topic.set(food));
+    renderHome(ctx);
+    expect(
+      await screen.findByText('Reviewed today: 2 cards · 3 ratings (all decks)'),
+    ).toBeInTheDocument();
+  });
+
+  it('uses the singular for one card and one rating', async () => {
+    const ctx = setupRepos();
+    await importDeck(ctx.repos, 'HSK 1', '一');
+    const [a] = await ctx.repos.cards.listActive();
+    if (!a) throw new Error('setup');
+    await rateAt(ctx, [a]);
+    renderHome(ctx);
+    expect(
+      await screen.findByText('Reviewed today: 1 card · 1 rating (all decks)'),
+    ).toBeInTheDocument();
+  });
+
+  it('says 0 cards and 0 ratings before the first rating', async () => {
+    renderHome(setupRepos());
+    expect(
+      await screen.findByText('Reviewed today: 0 cards · 0 ratings (all decks)'),
+    ).toBeInTheDocument();
   });
 });

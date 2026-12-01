@@ -1,18 +1,34 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  answerElapsed,
+  pauseAnswerTimer,
+  resumeAnswerTimer,
+  startAnswerTimer,
+  type AnswerTimer,
+} from '../../domain/answerTime.ts';
 import type { Grade } from '../../domain/card.ts';
 import type { Clock } from '../../domain/clock.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
+import type { PendingRating } from '../../domain/pending.ts';
 import {
   DEFAULT_SCHEDULER_SETTINGS,
   type Scheduler,
   type SchedulerFactory,
 } from '../../domain/scheduler.ts';
 import type { SessionSummary } from '../../domain/session.ts';
-import type { RepoError, Repositories, ReviewState } from '../../db/repositories/index.ts';
+import type {
+  RepoError,
+  Repositories,
+  ReviewReadOptions,
+  ReviewState,
+} from '../../db/repositories/index.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
+import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
+import type { SaveBarrier, SaveOutcome } from './saveBarrier.ts';
+import { TAP_GUARD_MS, UNDO_WINDOW_MS } from './timing.ts';
 
 // ts-fsrs itself is only downloaded when the factory is first called (lazy chunk).
 const defaultSchedulerFactory = createTsFsrsSchedulerFactory();
@@ -25,15 +41,25 @@ export interface ReviewScreenProps {
   readonly onHome: () => void;
   /** Injectable for tests; ts-fsrs by default. */
   readonly schedulerFactory?: SchedulerFactory | undefined;
+  /** Tracks the pending-rating save so the App can wait for it (SPEC §5 "Review session"). */
+  readonly saveBarrier?: SaveBarrier | undefined;
+  /** How long a rating stays pending (undoable) before it is saved; tests shorten it. */
+  readonly undoWindowMs?: number | undefined;
+  /** Buttons stay disabled this long after a new card appears (double-tap guard). */
+  readonly tapGuardMs?: number | undefined;
 }
 
 const LOAD_FAILED = 'The cards could not be loaded from this device.';
-const SAVED_BUT_NOT_LOADED = 'Your rating was saved, but the next card could not be loaded.';
+const NEXT_NOT_LOADED = 'The next card could not be loaded.';
+const STALE = 'This card changed elsewhere; your rating was not saved.';
+const SAVE_FAILED = 'Your rating could not be saved on this device. Try again.';
 
 function describeRateError(error: RepoError): string {
   switch (error.kind) {
     case 'not-found':
       return 'This card no longer exists. Showing the next one.';
+    case 'stale':
+      return STALE;
     case 'scheduler':
       return 'This card could not be scheduled. Try again, or skip it by going home.';
     default:
@@ -51,10 +77,25 @@ function remainingText(state: ReviewState): string {
   return n === 1 ? '1 card left.' : `${String(n)} cards left.`;
 }
 
+/** How a save of the pending rating ended (see commitPending). */
+type CommitResult = 'saved' | 'stale' | 'failed';
+
+/** A rating in its undo window (SPEC §5 "Review session"), and where its save stands. */
+interface Pending {
+  readonly rating: PendingRating;
+  readonly grade: Grade;
+  /** waiting: undoable; saving: the save runs (no Undo); failed: kept, shown with "Try again". */
+  readonly status: 'waiting' | 'saving' | 'failed';
+  /** Ends the rating in the save barrier (tracked since it was created). Called once. */
+  readonly settle: (outcome: SaveOutcome) => void;
+}
+
 /**
  * One card at a time: hanzi → "Show answer" → pinyin + meaning → Again/Hard/Good/Easy.
- * Every rating is saved before the next card appears; the session lives in the database, so
- * leaving or closing the app resumes it.
+ * A rating stays pending for a few seconds ("Undo"), then it is saved; it is also saved by the next
+ * rating, Back/Done, leaving the screen and the page becoming hidden. The session lives in the
+ * database, so leaving or closing the app resumes it (a pending rating can be lost if the system
+ * ends the app before its save completes).
  */
 export default function ReviewScreen({
   review,
@@ -62,6 +103,9 @@ export default function ReviewScreen({
   timeZone,
   onHome,
   schedulerFactory = defaultSchedulerFactory,
+  saveBarrier,
+  undoWindowMs = UNDO_WINDOW_MS,
+  tapGuardMs = TAP_GUARD_MS,
 }: ReviewScreenProps) {
   const id = useId();
   const [state, setState] = useState<ReviewState>();
@@ -75,41 +119,147 @@ export default function ReviewScreen({
   const [announcement, setAnnouncement] = useState('');
   // A ref, not only state: two taps in the same frame both see `saving === false`.
   const savingRef = useRef(false);
-  const shownAtRef = useRef(0);
+  /** Visible answer time of the card on screen (SPEC §5 "Review session": answer time). */
+  const timerRef = useRef<AnswerTimer>(startAnswerTimer(0));
+  /**
+   * Double-tap guard: true for tapGuardMs after a card appears, so the second tap of a double tap
+   * on a grade cannot land on the next card's "Show answer" (same place on screen). Buttons get
+   * aria-disabled and ignore taps meanwhile, without dimming for such a short time.
+   */
+  const [guarded, setGuarded] = useState(false);
+  /** Bumped every time a card is shown, to restart the guard even for the same card. */
+  const [shownCount, setShownCount] = useState(0);
+  /** "Discard rating" was tapped: ask before dropping a rating whose save keeps failing. */
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const discardRef = useRef<HTMLButtonElement>(null);
+  const confirmingRef = useRef(false);
+  useEffect(() => {
+    // The question takes the focus on its safe answer; "Keep rating" gives it back to the button.
+    if (confirmDiscard) keepRef.current?.focus();
+    else if (confirmingRef.current) discardRef.current?.focus();
+    confirmingRef.current = confirmDiscard;
+  }, [confirmDiscard]);
+
+  /** What is on screen, for actions that run after an await (state in their closure is old). */
+  const stateRef = useRef<ReviewState | undefined>(undefined);
+  /** False once unmounted. */
+  const mountedRef = useRef(true);
+  /** True once onHome was called: the screen is closing, whatever is queued must not run. */
+  const leftRef = useRef(false);
+  /** The screen is open: actions may update it, read the database and reload the queue. */
+  const alive = useCallback(() => mountedRef.current && !leftRef.current, []);
+
+  /**
+   * Every action (rate, undo, back, done, retry, reload, the timed save) runs here, one after
+   * another: each one starts when the previous one has finished, so they never interleave between
+   * their awaits. An action queued after the screen closed does not run.
+   */
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const enqueue = useCallback(
+    (action: () => Promise<unknown>) => {
+      const next = queueRef.current
+        .then(async () => {
+          if (alive()) await action();
+        })
+        .catch(() => undefined);
+      queueRef.current = next;
+      return next;
+    },
+    [alive],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  /** The pending rating: a ref for the actions (always current), state to render it. */
+  const pendingRef = useRef<Pending | undefined>(undefined);
+  const [pending, setPendingState] = useState<Pending>();
+  const setPending = useCallback((next: Pending | undefined) => {
+    pendingRef.current = next;
+    if (mountedRef.current) setPendingState(next);
+  }, []);
+  /** The save in flight, so every trigger (timeout, Back, pagehide…) shares one save. */
+  const commitRef = useRef<Promise<CommitResult> | undefined>(undefined);
+  /** Undo countdown: deadline while running, time left while paused (Undo has the focus). */
+  const countdownRef = useRef<{
+    timer?: ReturnType<typeof setTimeout> | undefined;
+    deadline: number;
+    left: number;
+  }>({ deadline: 0, left: 0 });
+
+  const setShown = useCallback((next: ReviewState | undefined) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
 
   const show = useCallback(
     (next: ReviewState) => {
-      setState(next);
+      setShown(next);
       setRevealed(false);
-      shownAtRef.current = clock.now();
+      timerRef.current = startAnswerTimer(clock.now());
+      if (document.visibilityState === 'hidden') {
+        timerRef.current = pauseAnswerTimer(timerRef.current, clock.now());
+      }
+      setGuarded(tapGuardMs > 0);
+      setShownCount((n) => n + 1);
     },
-    [clock],
+    [clock, tapGuardMs, setShown],
   );
 
-  const reload = useCallback(async () => {
-    const next = await review.load(timeZone);
-    show(next);
-    return next;
-  }, [review, timeZone, show]);
-
   useEffect(() => {
-    let active = true;
-    review.load(timeZone).then(
-      (next) => {
-        if (active) show(next);
-      },
-      () => {
-        if (active) setLoadError(LOAD_FAILED);
-      },
-    );
+    // show() raised the guard; release it once the card has been on screen for tapGuardMs.
+    if (shownCount === 0 || tapGuardMs <= 0) return;
+    const timer = setTimeout(() => {
+      setGuarded(false);
+    }, tapGuardMs);
     return () => {
-      active = false;
+      clearTimeout(timer);
     };
-  }, [review, timeZone, show]);
+  }, [shownCount, tapGuardMs]);
+
+  /**
+   * Reloads the queue (seeing the pending rating, if any, as saved) and shows it; on failure shows
+   * `message` with a retry instead of a card. Never runs once the screen is closed: review.load
+   * writes (it starts or resumes the session and clears a stale topic).
+   */
+  const refresh = useCallback(
+    async (
+      message: string = LOAD_FAILED,
+      options: Omit<ReviewReadOptions, 'pending'> = {},
+    ): Promise<ReviewState | undefined> => {
+      if (!alive()) return undefined;
+      setLoadError(undefined);
+      try {
+        const next = await review.load(timeZone, undefined, {
+          ...options,
+          pending: pendingRef.current?.rating,
+        });
+        if (!alive()) return undefined;
+        show(next);
+        return next;
+      } catch {
+        if (alive()) setLoadError(message);
+        return undefined;
+      }
+    },
+    [alive, review, timeZone, show],
+  );
 
   useEffect(() => {
+    void enqueue(() => refresh());
+  }, [enqueue, refresh]);
+
+  // The scheduler uses the desired retention from Settings, known once the queue has loaded.
+  const desiredRetention = state?.settings.desiredRetention;
+  useEffect(() => {
     let active = true;
-    void schedulerFactory(DEFAULT_SCHEDULER_SETTINGS).then((result) => {
+    if (desiredRetention === undefined) return;
+    void schedulerFactory({ ...DEFAULT_SCHEDULER_SETTINGS, desiredRetention }).then((result) => {
       if (!active) return;
       if (result.ok) setScheduler(result.value);
       else setSchedulerFailed(true);
@@ -117,7 +267,7 @@ export default function ReviewScreen({
     return () => {
       active = false;
     };
-  }, [schedulerFactory]);
+  }, [schedulerFactory, desiredRetention]);
 
   // Only learning cards left: come back automatically when the next one is due.
   const waitUntil = state?.queue.waitUntil;
@@ -125,98 +275,323 @@ export default function ReviewScreen({
     if (waitUntil === undefined) return;
     const timer = setTimeout(
       () => {
-        reload().catch(() => {
-          setLoadError(LOAD_FAILED);
-        });
+        void enqueue(() => refresh());
       },
       Math.max(0, waitUntil - clock.now()) + 1000,
     );
     return () => {
       clearTimeout(timer);
     };
-  }, [waitUntil, clock, reload]);
+  }, [waitUntil, clock, enqueue, refresh]);
 
-  async function handleRate(grade: Grade) {
-    const current = state?.current;
-    if (!current || !scheduler || savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    setError(undefined);
-    try {
+  function stopCountdown() {
+    clearTimeout(countdownRef.current.timer);
+    countdownRef.current.timer = undefined;
+  }
+
+  /**
+   * Saves the pending rating, if any: 'saved' when nothing is left pending, 'stale' when it was
+   * dropped because the card changed elsewhere, 'failed' when the save failed (the rating is kept
+   * pending, with "Try again"). Concurrent calls share one save. It only saves: what to show next
+   * (a reload after 'stale') is up to the caller, which knows whether the screen is still open.
+   */
+  const commitPending = useCallback((): Promise<CommitResult> => {
+    const current = pendingRef.current;
+    if (current === undefined) return Promise.resolve('saved');
+    if (commitRef.current) return commitRef.current;
+    clearTimeout(countdownRef.current.timer);
+    countdownRef.current.timer = undefined;
+    setPending({ ...current, status: 'saving' });
+    const run = async (): Promise<CommitResult> => {
       let result;
       try {
-        result = await review.rate(
-          scheduler,
-          current.card.id,
-          grade,
-          clock.now() - shownAtRef.current,
-        );
+        result = await review.commit(current.rating);
       } catch {
-        setError('The rating could not be saved on this device. Try again.');
-        return;
+        result = undefined;
       }
-      if (!result.ok) {
-        setError(describeRateError(result.error));
-        if (result.error.kind === 'not-found') await reloadOrReport(LOAD_FAILED);
-        return;
+      if (result?.ok) {
+        current.settle('saved');
+        setPending(undefined);
+        return 'saved';
       }
-      // Saved: the card must not stay on screen, or a retry would rate it twice.
-      setState(undefined);
-      const next = await reloadOrReport(SAVED_BUT_NOT_LOADED);
-      if (next) {
-        setAnnouncement(
-          next.current
-            ? `Saved ${GRADE_LABEL[grade]}. ${remainingText(next)}`
-            : `Saved ${GRADE_LABEL[grade]}.`,
-        );
+      if (result && (result.error.kind === 'stale' || result.error.kind === 'not-found')) {
+        // The card changed in the database: the rating is dropped (not saved).
+        current.settle('failed');
+        setPending(undefined);
+        if (mountedRef.current) setError(STALE);
+        return 'stale';
       }
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
+      setPending({ ...current, status: 'failed' });
+      if (mountedRef.current) setError(SAVE_FAILED);
+      // With the screen gone nobody can retry: the rating ends here, not saved.
+      else current.settle('failed');
+      return 'failed';
+    };
+    const promise = run().finally(() => {
+      commitRef.current = undefined;
+    });
+    commitRef.current = promise;
+    return promise;
+  }, [review, setPending]);
+
+  /** Saves the pending rating; after 'stale', shows the queue as it now is. */
+  const saveAndRefresh = useCallback(async () => {
+    if ((await commitPending()) === 'stale') await refresh();
+  }, [commitPending, refresh]);
+
+  function startCountdown(ms: number) {
+    stopCountdown();
+    countdownRef.current.deadline = clock.now() + ms;
+    countdownRef.current.left = ms;
+    countdownRef.current.timer = setTimeout(() => {
+      countdownRef.current.timer = undefined;
+      void enqueue(saveAndRefresh);
+    }, ms);
+  }
+
+  /** The Undo button has the focus: the countdown pauses with the time it had left. */
+  function pauseCountdown() {
+    if (countdownRef.current.timer === undefined) return;
+    countdownRef.current.left = Math.max(0, countdownRef.current.deadline - clock.now());
+    stopCountdown();
+  }
+
+  function resumeCountdown() {
+    if (pendingRef.current?.status !== 'waiting' || countdownRef.current.timer !== undefined) {
+      return;
+    }
+    startCountdown(countdownRef.current.left);
+  }
+
+  /**
+   * Saves the pending rating now, outside the queue: the page is going away and iOS may end the app
+   * soon after. Only what follows the save (a reload after 'stale') waits in the queue.
+   */
+  const saveNow = useCallback(() => {
+    void commitPending().then((result) => {
+      if (result === 'stale') void enqueue(() => refresh());
+    });
+  }, [commitPending, enqueue, refresh]);
+
+  /** The page is hidden or being unloaded: a rating created meanwhile is saved at once. */
+  const hiddenRef = useRef(false);
+
+  // Save the pending rating when the page is hidden or unloaded.
+  useEffect(() => {
+    const onVisibility = () => {
+      const hidden = document.visibilityState === 'hidden';
+      hiddenRef.current = hidden;
+      timerRef.current = hidden
+        ? pauseAnswerTimer(timerRef.current, clock.now())
+        : resumeAnswerTimer(timerRef.current, clock.now());
+      if (hidden) saveNow();
+    };
+    const onPageHide = () => {
+      hiddenRef.current = true;
+      saveNow();
+    };
+    const onPageShow = () => {
+      hiddenRef.current = document.visibilityState === 'hidden';
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [clock, saveNow]);
+
+  // Leaving the screen saves the pending rating (only the save: nothing is reloaded or shown).
+  const commitOnUnmount = useRef(commitPending);
+  useEffect(() => {
+    commitOnUnmount.current = commitPending;
+  }, [commitPending]);
+  useEffect(
+    () => () => {
+      void commitOnUnmount.current();
+    },
+    [],
+  );
+
+  /** Called once the screen may close: nothing queued after it runs. */
+  function leave() {
+    leftRef.current = true;
+    onHome();
+  }
+
+  function handleRate(grade: Grade) {
+    const shown = state?.current;
+    if (!shown || !scheduler || savingRef.current || guarded) return;
+    savingRef.current = true;
+    setSaving(true);
+    void enqueue(async () => {
+      try {
+        await rate(scheduler, shown.card.id, grade);
+      } finally {
+        savingRef.current = false;
+        if (mountedRef.current) setSaving(false);
+      }
+    });
+  }
+
+  async function rate(ratingScheduler: Scheduler, cardId: string, grade: Grade) {
+    setError(undefined);
+    // At most one rating is pending: the previous one is saved first.
+    const committed = await commitPending();
+    if (!alive() || committed === 'failed') return;
+    if (committed === 'stale') {
+      await refresh();
+      return;
+    }
+    // Read after the await: the card tapped must still be the one on screen.
+    const current = stateRef.current?.current;
+    if (current?.card.id !== cardId) return;
+    let result;
+    try {
+      result = await review.prepare(
+        ratingScheduler,
+        current.card,
+        grade,
+        answerElapsed(timerRef.current, clock.now()),
+      );
+    } catch {
+      if (alive()) setError(describeRateError({ kind: 'write-failed', message: '' }));
+      return;
+    }
+    if (!alive()) return;
+    if (!result.ok) {
+      setError(describeRateError(result.error));
+      if (result.error.kind === 'not-found' || result.error.kind === 'stale') await refresh();
+      return;
+    }
+    // Tracked from now on: a screen shown next waits until this rating is saved or discarded.
+    let settle: (outcome: SaveOutcome) => void = () => undefined;
+    saveBarrier?.track(
+      new Promise<SaveOutcome>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    setPending({ rating: result.value, grade, status: 'waiting', settle });
+    // Hidden while the rating was prepared: no one can undo it, and the app may be ended soon.
+    if (hiddenRef.current || document.visibilityState === 'hidden') saveNow();
+    else startCountdown(undoWindowMs);
+    // The card must not stay on screen: the queue now sees it as rated.
+    setShown(undefined);
+    const next = await refresh(NEXT_NOT_LOADED);
+    if (next) {
+      setAnnouncement(
+        next.current
+          ? `Rated ${GRADE_LABEL[grade]} · Undo. ${remainingText(next)}`
+          : `Rated ${GRADE_LABEL[grade]} · Undo.`,
+      );
     }
   }
 
+  /**
+   * Not held by the double-tap guard: Undo is a button that appears with the next card, not one
+   * that a second tap on a grade could land on, and a quick Undo is the point of the window.
+   */
+  function handleUndo() {
+    if (pendingRef.current?.status !== 'waiting') return;
+    stopCountdown();
+    void enqueue(async () => {
+      const current = pendingRef.current;
+      // The save may have started meanwhile (page hidden): then it is too late to undo.
+      if (current?.status !== 'waiting') return;
+      stopCountdown();
+      current.settle('discarded');
+      setPending(undefined);
+      setError(undefined);
+      // Nothing was written: the card comes back with its answer hidden.
+      const next = await refresh(LOAD_FAILED, { preferCardId: current.rating.card.id });
+      if (next) setAnnouncement(`Rating undone. ${remainingText(next)}`);
+    });
+  }
+
+  function retrySave() {
+    setConfirmDiscard(false);
+    void enqueue(async () => {
+      setError(undefined);
+      await saveAndRefresh();
+    });
+  }
+
+  /** "Discard rating" (after the confirmation): a rating whose save keeps failing is dropped. */
+  function handleDiscard() {
+    setConfirmDiscard(false);
+    void enqueue(async () => {
+      const current = pendingRef.current;
+      if (current?.status !== 'failed') return;
+      current.settle('discarded');
+      setPending(undefined);
+      setError(undefined);
+      // Nothing was written: the card is due again and comes back with its answer hidden.
+      const next = await refresh(LOAD_FAILED, { preferCardId: current.rating.card.id });
+      if (next) setAnnouncement(`Rating discarded. ${remainingText(next)}`);
+    });
+  }
+
+  function retryLoad() {
+    void enqueue(() => refresh());
+  }
+
   function handleReveal({ current }: ReviewState) {
-    if (!current) return;
+    if (!current || guarded) return;
     setRevealed(true);
     setAnnouncement(answerAnnouncement(current));
   }
 
-  /** Reloads the queue; on failure shows `message` with a retry instead of a card. */
-  async function reloadOrReport(message: string): Promise<ReviewState | undefined> {
-    setLoadError(undefined);
-    try {
-      return await reload();
-    } catch {
-      setLoadError(message);
-      return undefined;
-    }
-  }
-
-  async function handleDone() {
-    setError(undefined);
+  async function finish() {
     try {
       await review.finishSession();
     } catch {
-      setError('The session could not be closed. Try again.');
+      if (alive()) setError('The session could not be closed. Try again.');
       return;
     }
-    onHome();
+    if (alive()) leave();
+  }
+
+  function handleDone() {
+    void enqueue(async () => {
+      setError(undefined);
+      const committed = await commitPending();
+      if (!alive() || committed === 'failed') return;
+      if (committed === 'stale') {
+        // The summary counted a rating that was not saved: show the queue as it is now.
+        await refresh();
+        return;
+      }
+      await finish();
+    });
   }
 
   /** Back from the "Session complete" summary ends the session like "Done"; otherwise it resumes. */
   function handleBack() {
-    const finished =
-      state !== undefined &&
-      !state.current &&
-      state.queue.waitUntil === undefined &&
-      state.summary.reviews > 0;
-    if (finished) void handleDone();
-    else onHome();
+    void enqueue(async () => {
+      // Back waits for the pending save and stays on the screen if it fails.
+      const committed = await commitPending();
+      if (!alive() || committed === 'failed') return;
+      if (committed === 'stale') {
+        await refresh();
+        if (!alive()) return;
+      }
+      // Read after the awaits: the queue may have changed since the tap.
+      const now = stateRef.current;
+      const finished =
+        now !== undefined &&
+        !now.current &&
+        now.queue.waitUntil === undefined &&
+        now.summary.reviews > 0;
+      if (finished) await finish();
+      else leave();
+    });
   }
 
   const titleId = `${id}-title`;
   const counts = state?.queue.counts;
+  const undoable = pending?.status === 'waiting';
 
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
@@ -249,25 +624,86 @@ export default function ReviewScreen({
         </p>
       )}
       {error && (
-        <p role="alert" className="rounded-lg border-2 border-red-700 p-3">
-          {error}
-        </p>
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 p-3">
+          <p>{error}</p>
+          {pending?.status === 'failed' && !confirmDiscard && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={retrySave}
+                className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+              >
+                Try again
+              </button>
+              <button
+                ref={discardRef}
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(true);
+                }}
+                className="min-h-11 touch-manipulation rounded-lg border border-red-700 font-medium text-red-700 dark:text-red-400"
+              >
+                Discard rating
+              </button>
+            </div>
+          )}
+          {pending?.status === 'failed' && confirmDiscard && (
+            <div role="group" aria-labelledby={`${id}-discard`} className="flex flex-col gap-2">
+              <p id={`${id}-discard`} className="font-medium">
+                Discard this rating? It will not be saved, and the card will be shown again.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  ref={keepRef}
+                  type="button"
+                  onClick={() => {
+                    setConfirmDiscard(false);
+                  }}
+                  className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+                >
+                  Keep rating
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDiscard}
+                  className="min-h-11 touch-manipulation rounded-lg bg-red-700 font-medium text-white"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {loadError && (
         <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-red-700 p-3">
           <p>{loadError}</p>
-          <button
-            type="button"
-            onClick={() => void reloadOrReport(LOAD_FAILED)}
-            className={`${BIG_BUTTON} bg-red-700`}
-          >
+          <button type="button" onClick={retryLoad} className={`${BIG_BUTTON} bg-red-700`}>
             Try again
           </button>
         </div>
       )}
 
       {!state && !loadError && <p role="status">Loading cards…</p>}
+
+      {pending && pending.status !== 'failed' && (
+        // The notice itself is announced by the status region above; it never takes the focus.
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-neutral-100 px-3 py-1 dark:bg-neutral-800">
+          <p>Rated {GRADE_LABEL[pending.grade]}</p>
+          {undoable && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              onFocus={pauseCountdown}
+              onBlur={resumeCountdown}
+              className="min-h-11 min-w-16 touch-manipulation rounded-lg px-3 font-semibold text-red-700 dark:text-red-400"
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
 
       {state?.current && (
         <>
@@ -285,7 +721,10 @@ export default function ReviewScreen({
                     key={grade}
                     type="button"
                     disabled={saving || !scheduler}
-                    onClick={() => void handleRate(grade)}
+                    aria-disabled={guarded || undefined}
+                    onClick={() => {
+                      handleRate(grade);
+                    }}
                     className={`${BIG_BUTTON} ${className}`}
                   >
                     {label}
@@ -295,6 +734,8 @@ export default function ReviewScreen({
             ) : (
               <button
                 type="button"
+                // Not `disabled`: the guard is too short to dim the button; taps are ignored.
+                aria-disabled={guarded || undefined}
                 onClick={() => {
                   handleReveal(state);
                 }}
@@ -311,9 +752,9 @@ export default function ReviewScreen({
         <EmptyQueue
           state={state}
           now={clock.now()}
-          onRefresh={() => void reloadOrReport(LOAD_FAILED)}
-          onHome={onHome}
-          onDone={() => void handleDone()}
+          onRefresh={retryLoad}
+          onHome={handleBack}
+          onDone={handleDone}
         />
       )}
     </section>
@@ -333,8 +774,11 @@ function EmptyQueue({
   readonly onHome: () => void;
   readonly onDone: () => void;
 }) {
-  const { waitUntil } = state.queue;
+  const { waitUntil, reviewLimitReached } = state.queue;
   const reviewed = state.summary.reviews > 0;
+  const limitNote = reviewLimitReached !== undefined && (
+    <p className="font-medium">{reviewLimitMessage(reviewLimitReached)}</p>
+  );
 
   if (waitUntil !== undefined) {
     const minutes = Math.max(1, Math.ceil((waitUntil - now) / 60_000));
@@ -342,6 +786,7 @@ function EmptyQueue({
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-1 flex-col justify-center gap-3 text-center">
           <h2 className="text-2xl font-bold">Only learning cards are left</h2>
+          {limitNote}
           <p>
             The next one is due in {minutes} min. Stay here and it will appear, or come back later.
           </p>
@@ -366,6 +811,7 @@ function EmptyQueue({
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-1 flex-col justify-center gap-3 text-center">
           <h2 className="text-2xl font-bold">Session complete</h2>
+          {limitNote}
           <Summary summary={state.summary} />
         </div>
         <button type="button" onClick={onDone} className={`${BIG_BUTTON} bg-red-700`}>
@@ -380,6 +826,7 @@ function EmptyQueue({
       <div className="flex flex-1 flex-col justify-center gap-3 text-center">
         <h2 className="text-2xl font-bold">Nothing to review right now</h2>
         <p>All cards are done for today. Come back tomorrow, or import more words.</p>
+        {limitNote}
       </div>
       <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-red-700`}>
         Home
@@ -391,20 +838,28 @@ function EmptyQueue({
 function Summary({ summary }: { readonly summary: SessionSummary }) {
   return (
     <dl className="mx-auto grid grid-cols-2 gap-x-6 gap-y-1 text-left" aria-label="Session summary">
-      <dt>Cards</dt>
-      <dd className="text-right tabular-nums">{summary.cards}</dd>
-      <dt>New</dt>
-      <dd className="text-right tabular-nums">{summary.newCards}</dd>
-      <dt>Ratings</dt>
-      <dd className="text-right tabular-nums">{summary.reviews}</dd>
+      <div className="contents">
+        <dt>Cards</dt>
+        <dd className="text-right tabular-nums">{summary.cards}</dd>
+      </div>
+      <div className="contents">
+        <dt>New</dt>
+        <dd className="text-right tabular-nums">{summary.newCards}</dd>
+      </div>
+      <div className="contents">
+        <dt>Ratings</dt>
+        <dd className="text-right tabular-nums">{summary.reviews}</dd>
+      </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
           <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>
           <dd className="text-right tabular-nums">{summary.byGrade[grade]}</dd>
         </div>
       ))}
-      <dt>Time</dt>
-      <dd className="text-right tabular-nums">{formatDuration(summary.totalMs)}</dd>
+      <div className="contents">
+        <dt>Time</dt>
+        <dd className="text-right tabular-nums">{formatDuration(summary.totalMs)}</dd>
+      </div>
     </dl>
   );
 }

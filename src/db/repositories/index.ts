@@ -9,6 +9,7 @@ import { createMetaRepository } from './meta.ts';
 import { createPracticeRepository } from './practice.ts';
 import { createReviewRepository } from './review.ts';
 import { createReviewLogRepository } from './reviewLogs.ts';
+import { createSettingsRepository } from './settings.ts';
 import { createTopicRepository } from './topic.ts';
 import { createWordRepository } from './words.ts';
 
@@ -17,7 +18,8 @@ export type { MergePreview, MergeSummary, UndoInfo } from '../backup/merge.ts';
 export type { RepoError } from './errors.ts';
 export type { CommitOptions, CommitSummary, DeckTarget } from './imports.ts';
 export type { PracticeDeck } from './practice.ts';
-export type { ReviewItem, ReviewOverview, ReviewState } from './review.ts';
+export type { ReviewItem, ReviewOverview, ReviewReadOptions, ReviewState } from './review.ts';
+export type { SettingsSaveError } from './settings.ts';
 
 export function createRepositories(db: HanziDb, deps: EntityDeps) {
   return {
@@ -32,6 +34,7 @@ export function createRepositories(db: HanziDb, deps: EntityDeps) {
     topic: createTopicRepository(db),
     practice: createPracticeRepository(db),
     backup: createBackupRepository(db, deps),
+    settings: createSettingsRepository(db),
   };
 }
 

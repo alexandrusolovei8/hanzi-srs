@@ -7,5 +7,7 @@ export type RepoError =
   | { readonly kind: 'not-found'; readonly id: string }
   | { readonly kind: 'duplicate'; readonly existingId: string }
   | { readonly kind: 'scheduler'; readonly error: SchedulerError }
+  /** The row changed since it was read (another tab, a merge); nothing was written. */
+  | { readonly kind: 'stale'; readonly id: string }
   /** The transaction failed and was rolled back (e.g. a storage error). Nothing was written. */
   | { readonly kind: 'write-failed'; readonly message: string };

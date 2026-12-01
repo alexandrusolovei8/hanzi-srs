@@ -34,6 +34,8 @@ export interface MetaValues {
   readonly lastExportAt: number;
   readonly topic: TopicSelection;
   readonly preMerge: PreMergeSnapshot;
+  /** Study settings as stored; read field by field with readStoredSettings (SPEC §5 "Settings"). */
+  readonly settings: Readonly<Record<string, unknown>>;
 }
 
 export type MetaKey = keyof MetaValues;
@@ -59,6 +61,7 @@ export const META_GUARDS: { readonly [K in MetaKey]: (value: unknown) => value i
     lastExportAt: isTimestamp,
     topic: (v): v is TopicSelection =>
       isRecord(v) && typeof v.deckId === 'string' && v.deckId !== '',
+    settings: (v): v is Readonly<Record<string, unknown>> => isRecord(v),
     preMerge: (v): v is PreMergeSnapshot =>
       isRecord(v) && isTimestamp(v.takenAt) && isRecord(v.backup) && isFingerprint(v.after),
   };
