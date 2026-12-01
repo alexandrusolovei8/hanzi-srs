@@ -201,10 +201,25 @@ Manual check on iPhone (installed Home Screen app):
 
 ## M4b — Settings & review polish
 
-- [ ] Settings screen (new cards per day, day cutoff, desired retention)
+Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, before the tests).
+
+- [ ] Settings screen (desired retention, new cards per day, maximum reviews per day, day cutoff), device-local in `meta`
+- [ ] Home statistics: due today, reviewed today (per word and kind, all decks)
+- [ ] Undo the last rating: 5-second window with the rating pending (not saved yet); saved on timeout, next rating,
+      Back/Finish, unmount, `visibilitychange` hidden and `pagehide`. Known limit: if the system ends the app while a
+      rating is pending, that rating is lost.
+- [ ] RestoreScreen: show the backup date in the app's time zone (it uses the browser's)
 - [ ] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
 - [ ] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
 - [ ] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
+
+**Option A, not chosen (2026-12-01): persistent undo.** An append-only `reviewUndos` table (compensating event per
+undone ReviewLog, new UUID, never rewriting the log), the card restored from the log's pre-review snapshot
+(`reps − 1`, `lapses − 1` after Again on Review) and a `Card.undoneAt` field so the merge's FSRS order becomes "latest
+FSRS change wins" (`max(lastReviewAt, undoneAt)`; restoring inside the merge normalization is not associative). It
+would allow undo after a restart and several levels, but needs IndexedDB v3, backup format v2 with a migration,
+merge union + conflict checks for undos, and an `undo` op in the merge property tests. Revisit if the 5-second window
+(option B) proves too short in real use.
 
 ## Real use
 
