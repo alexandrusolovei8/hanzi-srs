@@ -352,28 +352,45 @@ export default function ReviewScreen({
     startCountdown(countdownRef.current.left);
   }
 
-  // Save the pending rating when the page is hidden or unloaded. The save starts at once (iOS may
-  // end the app soon after); only what follows it (a reload after 'stale') waits in the queue.
+  /**
+   * Saves the pending rating now, outside the queue: the page is going away and iOS may end the app
+   * soon after. Only what follows the save (a reload after 'stale') waits in the queue.
+   */
+  const saveNow = useCallback(() => {
+    void commitPending().then((result) => {
+      if (result === 'stale') void enqueue(() => refresh());
+    });
+  }, [commitPending, enqueue, refresh]);
+
+  /** The page is hidden or being unloaded: a rating created meanwhile is saved at once. */
+  const hiddenRef = useRef(false);
+
+  // Save the pending rating when the page is hidden or unloaded.
   useEffect(() => {
-    const saveNow = () => {
-      void commitPending().then((result) => {
-        if (result === 'stale') void enqueue(() => refresh());
-      });
-    };
     const onVisibility = () => {
-      timerRef.current =
-        document.visibilityState === 'hidden'
-          ? pauseAnswerTimer(timerRef.current, clock.now())
-          : resumeAnswerTimer(timerRef.current, clock.now());
-      if (document.visibilityState === 'hidden') saveNow();
+      const hidden = document.visibilityState === 'hidden';
+      hiddenRef.current = hidden;
+      timerRef.current = hidden
+        ? pauseAnswerTimer(timerRef.current, clock.now())
+        : resumeAnswerTimer(timerRef.current, clock.now());
+      if (hidden) saveNow();
+    };
+    const onPageHide = () => {
+      hiddenRef.current = true;
+      saveNow();
+    };
+    const onPageShow = () => {
+      hiddenRef.current = document.visibilityState === 'hidden';
     };
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pagehide', saveNow);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pagehide', saveNow);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
     };
-  }, [clock, commitPending, enqueue, refresh]);
+  }, [clock, saveNow]);
 
   // Leaving the screen saves the pending rating (only the save: nothing is reloaded or shown).
   const commitOnUnmount = useRef(commitPending);
@@ -446,7 +463,9 @@ export default function ReviewScreen({
       }),
     );
     setPending({ rating: result.value, grade, status: 'waiting', settle });
-    startCountdown(undoWindowMs);
+    // Hidden while the rating was prepared: no one can undo it, and the app may be ended soon.
+    if (hiddenRef.current || document.visibilityState === 'hidden') saveNow();
+    else startCountdown(undoWindowMs);
     // The card must not stay on screen: the queue now sees it as rated.
     setShown(undefined);
     const next = await refresh(NEXT_NOT_LOADED);

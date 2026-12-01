@@ -154,8 +154,9 @@ Settings screen, opened from home. One device-local value in `meta` (`settings`)
   and resumes, with the time it had left, when the focus leaves it.
 - The pending rating is saved (card + ReviewLog in one transaction, as before) as soon as any of these happens: the
   5-second window ends; the user rates the next card (the pending one is saved first); "Back" or "Finish"; the screen
-  unmounts; the page becomes hidden (`visibilitychange` → `hidden`) or `pagehide` fires. Once saving has started, Undo
-  is no longer offered.
+  unmounts; the page becomes hidden (`visibilitychange` → `hidden`) or `pagehide` fires. A rating that becomes pending
+  while the page is hidden (it was hidden during the tap's computation) is saved at once, with no undo window. Once
+  saving has started, Undo is no longer offered.
 - The saved log keeps the moment of the rating: `reviewedAt` and the card's new scheduling are computed at the tap,
   not at the save, so a delayed save changes nothing.
 - While a rating is pending, the queue is built as if it were saved: the card is excluded in its pre-rating state and

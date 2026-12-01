@@ -790,6 +790,40 @@ describe('ReviewScreen — actions run one after another (SPEC §5 "Review sessi
     };
   }
 
+  it.each([
+    [
+      'the page becomes hidden',
+      () => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        fireEvent(document, new Event('visibilitychange'));
+      },
+    ],
+    [
+      'pagehide fires',
+      () => {
+        fireEvent(window, new Event('pagehide'));
+      },
+    ],
+  ])('a rating prepared after %s is saved at once, without an undo window', async (_, hide) => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
+    await revealed(user);
+    const prepare = holdNext(repos, 'prepare');
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    try {
+      hide();
+      prepare.release();
+      await waitFor(async () => {
+        expect(await db.reviewLogs.count()).toBe(1);
+      });
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(window, new Event('pageshow'));
+    }
+  });
+
   it('Back tapped while a rating is being prepared waits for it and saves it before leaving', async () => {
     const { repos, deps, db } = await setup(TWO_WORDS);
     const { user, onHome } = renderScreen(repos, deps.clock, { undoWindowMs: LONG });
