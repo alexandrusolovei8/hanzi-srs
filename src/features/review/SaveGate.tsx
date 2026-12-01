@@ -1,8 +1,9 @@
-// Waits for the pending-rating save before showing a screen that reads or replaces data (SPEC §5
-// "Review session": home counts, export, merge, restore, "Undo merge" and CSV import). The save can
-// still run after the review screen is gone (it started on unmount or on pagehide).
+// Waits for the pending rating before showing a screen that reads or replaces data (SPEC §5
+// "Review session": home counts, export, merge, restore, "Undo merge" and CSV import). The review
+// screen tracks it from the moment it is created, so the gate knows about it before that screen
+// unmounts.
 import { useEffect, useState, type ReactNode } from 'react';
-import { LAST_RATING_NOT_SAVED, type SaveBarrier, type SaveOutcome } from './saveBarrier.ts';
+import { LAST_RATING_NOT_SAVED, type SaveBarrier } from './saveBarrier.ts';
 
 interface Props {
   readonly barrier: SaveBarrier;
@@ -12,7 +13,7 @@ interface Props {
 /** Mount it with a `key` per screen: each screen waits once, when it is shown. */
 export function SaveGate({ barrier, children }: Props) {
   // Nothing to wait for (the usual case): show the screen at once, without a flash of "Saving".
-  const [outcome, setOutcome] = useState<SaveOutcome | 'idle' | undefined>(() =>
+  const [outcome, setOutcome] = useState<'saved' | 'failed' | 'idle' | undefined>(() =>
     barrier.idle() ? 'idle' : undefined,
   );
 

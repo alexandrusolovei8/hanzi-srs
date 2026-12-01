@@ -873,3 +873,69 @@ describe('ReviewScreen — actions run one after another (SPEC §5 "Review sessi
     expect(finish).not.toHaveBeenCalled();
   });
 });
+
+describe('ReviewScreen — the save barrier sees every pending rating (SPEC §5 "Review session")', () => {
+  const TWO_WORDS = [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+  const LONG = 60 * MINUTE;
+
+  it('a pending rating is tracked as soon as it is created, not when the screen unmounts', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    const barrier = createSaveBarrier();
+    const { user, onHome } = renderScreen(repos, deps.clock, {
+      undoWindowMs: LONG,
+      saveBarrier: barrier,
+    });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    expect(barrier.idle()).toBe(false); // a screen mounted now would wait for it
+    let settled: string | undefined = 'not yet';
+    const waiting = barrier.settled().then((outcome) => {
+      settled = outcome;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(settled).toBe('not yet');
+
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    await waiting;
+    expect(settled).toBe('saved');
+    expect(onHome).toHaveBeenCalledOnce();
+    expect(await db.reviewLogs.count()).toBe(1);
+  });
+
+  it('a retry that saves leaves the outcome "saved", without the failure notice', async () => {
+    const { repos, deps, db } = await setup(TWO_WORDS);
+    vi.spyOn(repos.review, 'commit').mockResolvedValueOnce(
+      err({ kind: 'write-failed', message: 'QuotaExceededError' }),
+    );
+    const barrier = createSaveBarrier();
+    const { user, onHome } = renderScreen(repos, deps.clock, {
+      undoWindowMs: LONG,
+      saveBarrier: barrier,
+    });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    await user.click(screen.getByRole('button', { name: /Home/u })); // the save fails
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(async () => {
+      expect(await db.reviewLogs.count()).toBe(1);
+    });
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    await waitFor(() => {
+      expect(onHome).toHaveBeenCalledOnce();
+    });
+    expect(await barrier.settled()).toBe('saved');
+  });
+
+  it('an undone rating settles without a failure', async () => {
+    const { repos, deps } = await setup(TWO_WORDS);
+    const barrier = createSaveBarrier();
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: LONG, saveBarrier: barrier });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    expect(await barrier.settled()).toBe('saved');
+  });
+});

@@ -162,12 +162,13 @@ Settings screen, opened from home. One device-local value in `meta` (`settings`)
   counts in its new one (e.g. Again on a learning card: it comes back when its 1-minute step is due, or earlier by the
   learn-ahead rule when nothing else is left), and the pending log counts for the new-card limit, the review limit,
   the sibling rule, the session summary and the statistics (each one has its own test).
-- **Data operations wait for the pending save.** The save may still be running after the review screen is left (it
-  started on unmount or on `pagehide`). Export, Merge (preview and apply), Restore (preview and apply), "Undo merge" and
-  CSV import (preview and commit), and the home counts, first wait until any pending save has **settled** — succeeded
-  or failed — so they never read or replace the data under it. If it failed, they go on and the screen says "Your last
-  rating could not be saved." (tested for both outcomes). The App does this in one place: every screen other than
-  review is shown inside a gate (`SaveGate`) that waits on the review screen's save barrier first.
+- **Data operations wait for the pending save.** Each pending rating is registered with the App's save barrier the
+  moment it is created, and ends there when it is saved, undone or discarded, or lost (refused as stale, or its save
+  failed with the review screen gone). Export, Merge (preview and apply), Restore (preview and apply), "Undo merge" and
+  CSV import (preview and commit), and the home counts, first wait until every tracked rating has **ended**, so they
+  never read or replace the data under it. If one was lost, they go on and the screen says "Your last rating could not
+  be saved." (tested for both outcomes); a failed save that a retry then saved counts as saved. The App does this in
+  one place: every screen other than review is shown inside a gate (`SaveGate`) that waits on the barrier first.
 - If the card changed in the database since it was shown (another tab, a merge), the pending rating is not saved and
   the screen says "This card changed elsewhere; your rating was not saved." A failed save keeps the rating pending and
   shows the error with "Try again"; "Back" waits for the save and stays on the screen if it fails.

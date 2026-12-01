@@ -86,6 +86,8 @@ interface Pending {
   readonly grade: Grade;
   /** waiting: undoable; saving: the save runs (no Undo); failed: kept, shown with "Try again". */
   readonly status: 'waiting' | 'saving' | 'failed';
+  /** Ends the rating in the save barrier (tracked since it was created). Called once. */
+  readonly settle: (outcome: SaveOutcome) => void;
 }
 
 /**
@@ -289,7 +291,6 @@ export default function ReviewScreen({
     clearTimeout(countdownRef.current.timer);
     countdownRef.current.timer = undefined;
     setPending({ ...current, status: 'saving' });
-    let outcome: SaveOutcome = 'failed';
     const run = async (): Promise<CommitResult> => {
       let result;
       try {
@@ -298,27 +299,29 @@ export default function ReviewScreen({
         result = undefined;
       }
       if (result?.ok) {
-        outcome = 'saved';
+        current.settle('saved');
         setPending(undefined);
         return 'saved';
       }
       if (result && (result.error.kind === 'stale' || result.error.kind === 'not-found')) {
-        // The card changed in the database: the rating is dropped.
+        // The card changed in the database: the rating is dropped (not saved).
+        current.settle('failed');
         setPending(undefined);
         if (mountedRef.current) setError(STALE);
         return 'stale';
       }
       setPending({ ...current, status: 'failed' });
       if (mountedRef.current) setError(SAVE_FAILED);
+      // With the screen gone nobody can retry: the rating ends here, not saved.
+      else current.settle('failed');
       return 'failed';
     };
     const promise = run().finally(() => {
       commitRef.current = undefined;
     });
     commitRef.current = promise;
-    saveBarrier?.track(promise.then(() => outcome));
     return promise;
-  }, [review, saveBarrier, setPending]);
+  }, [review, setPending]);
 
   /** Saves the pending rating; after 'stale', shows the queue as it now is. */
   const saveAndRefresh = useCallback(async () => {
@@ -435,7 +438,14 @@ export default function ReviewScreen({
       if (result.error.kind === 'not-found' || result.error.kind === 'stale') await refresh();
       return;
     }
-    setPending({ rating: result.value, grade, status: 'waiting' });
+    // Tracked from now on: a screen shown next waits until this rating is saved or discarded.
+    let settle: (outcome: SaveOutcome) => void = () => undefined;
+    saveBarrier?.track(
+      new Promise<SaveOutcome>((resolve) => {
+        settle = resolve;
+      }),
+    );
+    setPending({ rating: result.value, grade, status: 'waiting', settle });
     startCountdown(undoWindowMs);
     // The card must not stay on screen: the queue now sees it as rated.
     setShown(undefined);
@@ -457,6 +467,7 @@ export default function ReviewScreen({
       // The save may have started meanwhile (page hidden): then it is too late to undo.
       if (current?.status !== 'waiting') return;
       stopCountdown();
+      current.settle('discarded');
       setPending(undefined);
       setError(undefined);
       // Nothing was written: the card comes back with its answer hidden.

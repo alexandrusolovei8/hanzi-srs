@@ -53,4 +53,13 @@ describe('save barrier (SPEC §5 "Review session": data operations wait for the 
     second.reject(new Error('QuotaExceededError'));
     expect(await settled).toBe('failed');
   });
+
+  it('a discarded rating (Undo, "Discard rating") is not a failure', async () => {
+    const barrier = createSaveBarrier();
+    barrier.track(Promise.resolve('discarded'));
+    barrier.track(Promise.resolve('saved'));
+    expect(await barrier.settled()).toBe('saved');
+    barrier.track(Promise.resolve('discarded'));
+    expect(await barrier.settled()).toBe('saved');
+  });
 });
