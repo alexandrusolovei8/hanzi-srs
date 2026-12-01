@@ -288,6 +288,11 @@ merge union + conflict checks for undos, and an `undo` op in the merge property 
 ## Deck MCP server
 
 - [ ] MCP server that creates decks for the app through a file bridge: it writes files the app imports (no backend, no network link to the app)
+- [ ] Add `@modelcontextprotocol/client` (devDependency, exact `2.4.0`) for end-to-end protocol tests, once every
+      dependency in its tree is at least 14 days old: `pkce-challenge` 5.0.2 → 2026-12-05, `cross-spawn` 7.1.2 →
+      2026-12-13, `jose` 6.2.19 → 2026-12-14 (so not before **2026-12-14**). Also requires reviewing `cross-spawn`
+      first (four releases on 2026-11-29 after the Windows command-injection advisories of 2026-11-28). Run it
+      through `/vet-dependency` before installing. Until then, protocol tests drive the server over stdio by hand.
 
 ## Portfolio
 
