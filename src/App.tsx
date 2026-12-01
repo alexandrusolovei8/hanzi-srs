@@ -19,8 +19,10 @@ const RestoreScreen = lazy(() => import('./features/backup/RestoreScreen.tsx'));
 const MergeScreen = lazy(() => import('./features/backup/MergeScreen.tsx'));
 const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
 const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen.tsx'));
+const LicensesScreen = lazy(() => import('./features/licenses/LicensesScreen.tsx'));
 
-type Screen = 'home' | HomeTarget;
+/** Home's targets, plus the licences screen (opened from Settings). */
+type Screen = 'home' | HomeTarget | 'licenses';
 
 // Full height minus the safe-area padding on <body> (index.css), so the bottom buttons stay in
 // thumb reach without scrolling on iPhone. box-sizing is border-box, so p-4 is included.
@@ -38,6 +40,8 @@ interface AppProps {
   readonly random?: Random;
   /** Review screen timings (undo window, double-tap guard); tests shorten them. */
   readonly reviewTimings?: { readonly undoWindowMs?: number; readonly tapGuardMs?: number };
+  /** Reads the licences text; the precached THIRD_PARTY_LICENSES.txt by default. */
+  readonly loadLicenses?: () => Promise<string>;
 }
 
 /**
@@ -63,6 +67,7 @@ export function App({
   persistStorage = requestPersistentStorage,
   random,
   reviewTimings,
+  loadLicenses,
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
@@ -139,7 +144,23 @@ export function App({
                 share={share}
               />
             )}
-            {screen === 'settings' && <SettingsScreen settings={repos.settings} onClose={goHome} />}
+            {screen === 'settings' && (
+              <SettingsScreen
+                settings={repos.settings}
+                onClose={goHome}
+                onOpenLicenses={() => {
+                  setScreen('licenses');
+                }}
+              />
+            )}
+            {screen === 'licenses' && (
+              <LicensesScreen
+                onBack={() => {
+                  setScreen('settings');
+                }}
+                loadText={loadLicenses}
+              />
+            )}
             {screen === 'practice' && (
               <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
             )}

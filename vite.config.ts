@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { thirdPartyLicenses } from './scripts/licenses/plugin.ts';
 
 const THEME_COLOR = '#b91c1c';
 
@@ -11,6 +12,8 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    // THIRD_PARTY_LICENSES.txt: the minifier strips licence comments, the file carries them.
+    thirdPartyLicenses(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer',
@@ -18,7 +21,7 @@ export default defineConfig({
       manifest: {
         name: 'Hanzi SRS',
         short_name: 'Hanzi SRS',
-        description: 'Learn Mandarin hanzi and pinyin with spaced repetition and stroke practice.',
+        description: 'Chinese vocabulary with spaced repetition and writing practice.',
         lang: 'en',
         theme_color: THEME_COLOR,
         background_color: '#ffffff',
@@ -39,8 +42,9 @@ export default defineConfig({
       },
       workbox: {
         // App shell precache. Dictionary shards and stroke data will be runtime-cached later (M3/M5).
-        // csv: import templates must download offline too.
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,csv}'],
+        // csv: import templates must download offline too; txt: THIRD_PARTY_LICENSES.txt for the
+        // licences screen.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,csv,txt}'],
         cleanupOutdatedCaches: true,
       },
     }),
@@ -48,13 +52,19 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    // mcp/ tests start with `// @vitest-environment node` (the server runs in Node, not a browser).
-    include: ['src/**/*.test.{ts,tsx}', 'mcp/**/*.test.ts'],
+    // mcp/ and scripts/ tests start with `// @vitest-environment node` (they run in Node).
+    include: ['src/**/*.test.{ts,tsx}', 'mcp/**/*.test.ts', 'scripts/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       // Coverage gate applies to the core layers (SPEC §9: domain and db >= 80%), importers and the
-      // MCP server (both handle untrusted input).
-      include: ['src/domain/**/*.ts', 'src/db/**/*.ts', 'src/importers/**/*.ts', 'mcp/**/*.ts'],
+      // MCP server (both handle untrusted input), and the build scripts.
+      include: [
+        'src/domain/**/*.ts',
+        'src/db/**/*.ts',
+        'src/importers/**/*.ts',
+        'mcp/**/*.ts',
+        'scripts/**/*.ts',
+      ],
       exclude: ['**/*.test.ts', '**/test-utils/**'],
       reporter: ['text', 'html'],
       thresholds: {

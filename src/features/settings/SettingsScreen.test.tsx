@@ -20,8 +20,15 @@ const anyMessage = /^Must be a whole number from/u;
 
 function renderSettings(ctx: ReturnType<typeof setupRepos>) {
   const onClose = vi.fn();
-  render(<SettingsScreen settings={ctx.repos.settings} onClose={onClose} />);
-  return { onClose, user: userEvent.setup() };
+  const onOpenLicenses = vi.fn();
+  render(
+    <SettingsScreen
+      settings={ctx.repos.settings}
+      onClose={onClose}
+      onOpenLicenses={onOpenLicenses}
+    />,
+  );
+  return { onClose, onOpenLicenses, user: userEvent.setup() };
 }
 
 async function replace(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, text: string) {
@@ -298,7 +305,7 @@ describe('SettingsScreen — save failure (SPEC §5 "Settings" → Form)', () =>
     };
     const onClose = vi.fn();
     const user = userEvent.setup();
-    render(<SettingsScreen settings={failing} onClose={onClose} />);
+    render(<SettingsScreen settings={failing} onClose={onClose} onOpenLicenses={vi.fn()} />);
 
     await replace(user, await retention(), '85');
     await replace(user, await newPerDay(), '7');
@@ -597,7 +604,7 @@ describe('SettingsScreen — save error cleared on retry (SPEC §5 "Settings" �
     };
     const onClose = vi.fn();
     const user = userEvent.setup();
-    render(<SettingsScreen settings={settings} onClose={onClose} />);
+    render(<SettingsScreen settings={settings} onClose={onClose} onOpenLicenses={vi.fn()} />);
 
     expect(await retention()).toHaveDisplayValue('85');
     await replace(user, await newPerDay(), '8');
@@ -623,7 +630,7 @@ describe('SettingsScreen — save error cleared on retry (SPEC §5 "Settings" �
     };
     const onClose = vi.fn();
     const user = userEvent.setup();
-    render(<SettingsScreen settings={settings} onClose={onClose} />);
+    render(<SettingsScreen settings={settings} onClose={onClose} onOpenLicenses={vi.fn()} />);
 
     expect(await retention()).toHaveDisplayValue('85');
     await replace(user, await newPerDay(), '8');
@@ -676,7 +683,7 @@ describe('SettingsScreen — only Save submits (SPEC §5 "Settings" → Form)', 
     const { save, settings } = spySettings();
     const onClose = vi.fn();
     const user = userEvent.setup();
-    render(<SettingsScreen settings={settings} onClose={onClose} />);
+    render(<SettingsScreen settings={settings} onClose={onClose} onOpenLicenses={vi.fn()} />);
     expect(await retention()).toHaveDisplayValue('85');
 
     await user.click(screen.getByRole('button', { name: 'Reset to defaults' }));
@@ -690,7 +697,7 @@ describe('SettingsScreen — only Save submits (SPEC §5 "Settings" → Form)', 
     const { save, settings } = spySettings();
     const onClose = vi.fn();
     const user = userEvent.setup();
-    render(<SettingsScreen settings={settings} onClose={onClose} />);
+    render(<SettingsScreen settings={settings} onClose={onClose} onOpenLicenses={vi.fn()} />);
     expect(await retention()).toHaveDisplayValue('85');
 
     await replace(user, await newPerDay(), '30');
@@ -705,5 +712,42 @@ describe('SettingsScreen — only Save submits (SPEC §5 "Settings" → Form)', 
       expect(onClose).toHaveBeenCalledOnce();
     });
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('SettingsScreen — open-source licences', () => {
+  it('opens the licences screen', async () => {
+    const { user, onOpenLicenses, onClose } = renderSettings(setupRepos());
+    await retention();
+    await user.click(screen.getByRole('button', { name: 'Open-source licences' }));
+    expect(onOpenLicenses).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks before leaving unsaved changes, and goes to the licences on Discard', async () => {
+    const ctx = setupRepos();
+    const { user, onOpenLicenses, onClose } = renderSettings(ctx);
+    await replace(user, await newPerDay(), '5');
+    await user.click(screen.getByRole('button', { name: 'Open-source licences' }));
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Discard changes?' }),
+    ).toBeInTheDocument();
+    expect(onOpenLicenses).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onOpenLicenses).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    expect((await ctx.repos.settings.get()).newPerDay).toBe(DEFAULT_SETTINGS.newPerDay);
+  });
+
+  it('"Keep editing" stays and gives the focus back to the licences button', async () => {
+    const { user, onOpenLicenses } = renderSettings(setupRepos());
+    await replace(user, await newPerDay(), '5');
+    const link = screen.getByRole('button', { name: 'Open-source licences' });
+    await user.click(link);
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(onOpenLicenses).not.toHaveBeenCalled();
+    expect(link).toHaveFocus();
+    expect(await newPerDay()).toHaveDisplayValue('5');
   });
 });

@@ -18,6 +18,8 @@ export interface SettingsScreenProps {
   readonly settings: Repositories['settings'];
   /** Back to home; home reloads its counts, so new settings apply at once. */
   readonly onClose: () => void;
+  /** Opens the open-source licences screen (asks first if there are unsaved changes). */
+  readonly onOpenLicenses: () => void;
 }
 
 /** The form's values as typed (strings, so an empty or partial input is kept as is). */
@@ -73,7 +75,7 @@ const sameValues = (a: FormValues, b: FormValues) =>
 const errorText = ({ min, max }: SettingsFieldError) =>
   `Must be a whole number from ${String(min)} to ${String(max)}.`;
 
-export default function SettingsScreen({ settings, onClose }: SettingsScreenProps) {
+export default function SettingsScreen({ settings, onClose, onOpenLicenses }: SettingsScreenProps) {
   const id = useId();
   const titleId = `${id}-title`;
   const dialogTitleId = `${id}-discard`;
@@ -88,6 +90,12 @@ export default function SettingsScreen({ settings, onClose }: SettingsScreenProp
   /** Set once a save succeeded: the screen is leaving, Back must not close it a second time. */
   const leavingRef = useRef(false);
   const backRef = useRef<HTMLButtonElement>(null);
+  const licensesRef = useRef<HTMLButtonElement>(null);
+  /** Where "Discard" goes, and which button gets the focus back on "Keep editing". */
+  const pendingLeaveRef = useRef<{
+    readonly to: () => void;
+    readonly from: { readonly current: HTMLButtonElement | null };
+  }>({ to: onClose, from: backRef });
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const inputRefs = useRef(new Map<SettingsField, HTMLInputElement>());
 
@@ -117,15 +125,24 @@ export default function SettingsScreen({ settings, onClose }: SettingsScreenProp
 
   const dirty = stored !== undefined && values !== undefined && !sameValues(stored, values);
 
-  function back() {
+  /** Leaves the screen, asking "Discard changes?" first when there are unsaved changes. */
+  function leave(to: () => void, from: { readonly current: HTMLButtonElement | null }) {
     if (leavingRef.current) return;
-    if (dirty) setConfirmingDiscard(true);
-    else onClose();
+    if (dirty) {
+      pendingLeaveRef.current = { to, from };
+      setConfirmingDiscard(true);
+    } else {
+      to();
+    }
+  }
+
+  function back() {
+    leave(onClose, backRef);
   }
 
   function keepEditing() {
     setConfirmingDiscard(false);
-    backRef.current?.focus();
+    pendingLeaveRef.current.from.current?.focus();
   }
 
   function onDialogKeyDown(event: KeyboardEvent) {
@@ -252,6 +269,17 @@ export default function SettingsScreen({ settings, onClose }: SettingsScreenProp
         </form>
       )}
 
+      <button
+        ref={licensesRef}
+        type="button"
+        onClick={() => {
+          leave(onOpenLicenses, licensesRef);
+        }}
+        className="min-h-11 touch-manipulation self-center rounded-lg px-3 text-sm font-medium text-red-700 underline dark:text-red-400"
+      >
+        Open-source licences
+      </button>
+
       {confirmingDiscard && (
         <div className="fixed inset-0 z-10 flex items-end justify-center bg-black/50 p-4">
           <div
@@ -264,7 +292,13 @@ export default function SettingsScreen({ settings, onClose }: SettingsScreenProp
             <p id={dialogTitleId} className="text-lg font-semibold">
               Discard changes?
             </p>
-            <button type="button" onClick={onClose} className={`${BIG_BUTTON} bg-red-700`}>
+            <button
+              type="button"
+              onClick={() => {
+                pendingLeaveRef.current.to();
+              }}
+              className={`${BIG_BUTTON} bg-red-700`}
+            >
               Discard
             </button>
             <button
