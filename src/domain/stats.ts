@@ -1,6 +1,5 @@
 // Home statistics (SPEC §5 "Statistics"), computed from the study day's ReviewLogs.
-// M4b SKELETON: reviewedToday is a stub; see the TODO(M4b) marker.
-import type { CardLookup, ReviewLog } from './card.ts';
+import { logGroupKey, type CardLookup, type ReviewLog } from './card.ts';
 import type { StudyDay } from './day.ts';
 
 export interface ReviewedToday {
@@ -16,10 +15,12 @@ export interface ReviewedToday {
  */
 export function reviewedToday(
   logs: readonly ReviewLog[],
-  _day: StudyDay,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- TODO(M4b): stub
-  _lookup: CardLookup = new Map(),
+  day: StudyDay,
+  lookup: CardLookup = new Map(),
 ): ReviewedToday {
-  // TODO(M4b): filter by day, group by word and kind. Stub: counts every log, groups by card id.
-  return { cards: new Set(logs.map((l) => l.cardId)).size, ratings: logs.length };
+  const inDay = logs.filter((l) => l.reviewedAt >= day.start && l.reviewedAt < day.end);
+  return {
+    cards: new Set(inDay.map((l) => logGroupKey(l, lookup))).size,
+    ratings: inDay.length,
+  };
 }

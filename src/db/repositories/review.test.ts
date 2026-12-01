@@ -666,3 +666,45 @@ describe('ReviewRepository — stored study settings (SPEC §5 "Settings")', () 
     });
   });
 });
+
+describe('ReviewRepository.peek — reviewed today (SPEC §5 "Statistics")', () => {
+  it('counts the cards and ratings of the study day across all decks, whatever the topic', async () => {
+    const app = openApp();
+    unwrap(
+      await app.repos.imports.commit({ kind: 'new', name: 'HSK 1' }, [candidate('一')], {
+        updateChanged: false,
+      }),
+    );
+    const food = unwrap(
+      await app.repos.imports.commit({ kind: 'new', name: 'Food' }, [candidate('米')], {
+        updateChanged: false,
+      }),
+    );
+    const s = await scheduler();
+    const cards = await app.repos.cards.listActive();
+    const recognition = cards.filter((c) => c.kind === 'recognition');
+    expect(recognition).toHaveLength(2);
+    for (const card of recognition) unwrap(await app.repos.review.rate(s, card.id, Grade.Again, 1));
+    const [first] = recognition;
+    unwrap(await app.repos.review.rate(s, first?.id ?? '', Grade.Good, 1));
+
+    unwrap(await app.repos.topic.set(food.deckId));
+    expect((await app.repos.review.peek(TZ)).reviewedToday).toEqual({ cards: 2, ratings: 3 });
+
+    app.deps.clock.advance(DAY_MS); // a new study day
+    expect((await app.repos.review.peek(TZ)).reviewedToday).toEqual({ cards: 0, ratings: 0 });
+  });
+
+  it('counts an inactive duplicate (deactivated by a merge) once with its active card', async () => {
+    const app = await appWithWords('一');
+    const [mine] = (await app.repos.cards.listActive()).filter((c) => c.kind === 'recognition');
+    if (!mine) throw new Error('setup');
+    const theirs = makeCard(app.deps, mine.wordId, 'recognition', { id: 'theirs', deletedAt: T0 });
+    await app.db.cards.add(theirs);
+    await app.db.reviewLogs.bulkAdd([
+      makeReviewLog(app.deps, mine, { reviewedAt: T0 - MINUTE }),
+      makeReviewLog(app.deps, theirs, { id: 'their-log', reviewedAt: T0 - 2 * MINUTE }),
+    ]);
+    expect((await app.repos.review.peek(TZ)).reviewedToday).toEqual({ cards: 1, ratings: 2 });
+  });
+});

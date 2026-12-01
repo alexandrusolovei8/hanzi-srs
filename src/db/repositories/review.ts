@@ -226,7 +226,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
           topic,
           queue,
           sessionInProgress: inProgress,
-          // TODO(M4b): all decks, plus the pending rating. Stub: today's logs as read.
+          // Today's logs of every deck (readQueue reads them by date, not by topic).
           reviewedToday: reviewedToday(todayLogs, day, lookup),
         };
       });

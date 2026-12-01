@@ -27,6 +27,13 @@ function dueText({ queue }: ReviewOverview): string {
   return queue.waitUntil === undefined ? 'Nothing due right now' : 'Learning cards due later today';
 }
 
+const plural = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
+
+/** SPEC §5 "Statistics": cards (per word and kind) and ratings of the study day, all decks. */
+function reviewedText({ reviewedToday }: ReviewOverview): string {
+  return `Reviewed today: ${plural(reviewedToday.cards, 'card')} · ${plural(reviewedToday.ratings, 'rating')} (all decks)`;
+}
+
 /** What the home screen reads on every refresh. */
 interface HomeData {
   readonly overview: ReviewOverview;
@@ -157,6 +164,9 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
                   {counts.new} new · {counts.learning} learning · {counts.review} to review
                 </p>
               )}
+              <p className="text-sm text-neutral-600 dark:text-neutral-300">
+                {reviewedText(overview)}
+              </p>
               {overview.queue.reviewLimitReached !== undefined && (
                 <p className="font-medium">
                   {reviewLimitMessage(overview.queue.reviewLimitReached)}
