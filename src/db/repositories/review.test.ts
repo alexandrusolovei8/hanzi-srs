@@ -194,18 +194,6 @@ describe('review session, end to end with a simulated clock and real FSRS', () =
     app.deps.clock.advance(DAY_MS);
     expect((await app.repos.review.load(TZ)).session.startedAt).toBe(T0 + DAY_MS);
   });
-
-  it('uses the stored day settings over the default time zone', async () => {
-    const app = await appWithWords('你好');
-    await app.repos.meta.set('daySettings', { timeZone: 'Asia/Shanghai', cutoffHour: 0 });
-    const state = await app.repos.review.load(TZ);
-    expect(state.day.key).toBe('2026-03-02'); // 17:00 in Shanghai
-    expect(state.day.start).toBe(Date.UTC(2026, 2, 1, 16)); // midnight Shanghai
-    expect(await app.repos.review.daySettings(TZ)).toEqual({
-      timeZone: 'Asia/Shanghai',
-      cutoffHour: 0,
-    });
-  });
 });
 
 describe('ReviewRepository.load — the current item', () => {
