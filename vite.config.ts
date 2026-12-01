@@ -18,7 +18,7 @@ export default defineConfig({
       manifest: {
         name: 'Hanzi SRS',
         short_name: 'Hanzi SRS',
-        description: 'Learn Mandarin hanzi and pinyin with spaced repetition and stroke practice.',
+        description: 'Chinese vocabulary with spaced repetition and writing practice.',
         lang: 'en',
         theme_color: THEME_COLOR,
         background_color: '#ffffff',
