@@ -36,11 +36,19 @@ async function setup(words: ImportCandidate[] = [word('你好', 'nǐ hǎo', 'hel
 function renderScreen(
   repos: Repositories,
   clock: ReturnType<typeof setupRepos>['deps']['clock'],
-  props: { schedulerFactory?: SchedulerFactory } = {},
+  props: { schedulerFactory?: SchedulerFactory; tapGuardMs?: number } = {},
 ) {
   const onHome = vi.fn();
+  // No double-tap guard unless a test asks for one: tests tap as soon as a card appears.
   const view = render(
-    <ReviewScreen review={repos.review} clock={clock} timeZone="UTC" onHome={onHome} {...props} />,
+    <ReviewScreen
+      review={repos.review}
+      clock={clock}
+      timeZone="UTC"
+      onHome={onHome}
+      tapGuardMs={0}
+      {...props}
+    />,
   );
   return { onHome, view, user: userEvent.setup() };
 }
@@ -396,5 +404,105 @@ describe('ReviewScreen — resuming', () => {
 
     expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
     expect(screen.getByText('Ratings').nextElementSibling).toHaveTextContent('2');
+  });
+});
+
+describe('ReviewScreen — double tap and answer time (SPEC §5 "Review session")', () => {
+  const TWO_WORDS = [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+
+  function setVisibility(state: 'visible' | 'hidden') {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    fireEvent(document, new Event('visibilitychange'));
+  }
+
+  it('ignores "Show answer" for a moment after a new card appears', async () => {
+    const { repos, deps } = await setup(TWO_WORDS);
+    const { user } = renderScreen(repos, deps.clock, { tapGuardMs: 300 });
+    // The first card is guarded too; wait it out.
+    await waitFor(async () => {
+      expect(await showAnswer()).not.toHaveAttribute('aria-disabled');
+    });
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    // The second tap of a double tap lands where "Show answer" now is: nothing happens.
+    const next = await showAnswer();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    await user.click(next);
+    expect(screen.queryByRole('group', { name: 'How well did you remember?' })).toBeNull();
+
+    // After the guard, the same tap reveals the answer.
+    await waitFor(() => {
+      expect(next).not.toHaveAttribute('aria-disabled');
+    });
+    await user.click(next);
+    expect(screen.getByRole('group', { name: 'How well did you remember?' })).toBeInTheDocument();
+  });
+
+  it('two taps on a grade save one rating', async () => {
+    const { repos, deps } = await setup(TWO_WORDS);
+    const rate = vi.spyOn(repos.review, 'rate');
+    const { user } = renderScreen(repos, deps.clock, { tapGuardMs: 300 });
+    await waitFor(async () => {
+      expect(await showAnswer()).not.toHaveAttribute('aria-disabled');
+    });
+    await revealed(user);
+    await user.dblClick(screen.getByRole('button', { name: 'Good' }));
+    await showAnswer();
+    expect(rate).toHaveBeenCalledOnce();
+  });
+
+  it('does not count the time the page was hidden', async () => {
+    const { repos, deps } = await setup();
+    const rate = vi.spyOn(repos.review, 'rate');
+    const { user } = renderScreen(repos, deps.clock);
+    await showAnswer();
+    try {
+      deps.clock.advance(2000);
+      setVisibility('hidden');
+      deps.clock.advance(10 * MINUTE); // phone locked
+      setVisibility('visible');
+      deps.clock.advance(3000);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    }
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await waitFor(() => {
+      expect(rate).toHaveBeenCalledOnce();
+    });
+    expect(rate).toHaveBeenCalledWith(expect.anything(), expect.any(String), Grade.Good, 5000);
+  });
+
+  it('caps the answer time at 60 s', async () => {
+    const { repos, deps } = await setup();
+    const { user } = renderScreen(repos, deps.clock);
+    const [card] = await repos.cards.listActive();
+    await showAnswer();
+    deps.clock.advance(5 * MINUTE); // the tab was left open
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    await waitFor(async () => {
+      expect(await repos.reviewLogs.listByCard(card?.id ?? '')).toHaveLength(1);
+    });
+    const [log] = await repos.reviewLogs.listByCard(card?.id ?? '');
+    expect(log?.durationMs).toBe(60_000);
+  });
+});
+
+describe('ReviewScreen — session summary markup', () => {
+  it('groups every term with its value (a valid <dl>)', async () => {
+    const { repos, deps } = await setup();
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    const dl = await screen.findByLabelText('Session summary');
+    expect(dl.tagName).toBe('DL');
+    const groups = [...dl.children];
+    expect(groups).toHaveLength(8); // Cards, New, Ratings, four grades, Time
+    for (const group of groups) {
+      expect(group.tagName).toBe('DIV');
+      expect([...group.children].map((c) => c.tagName)).toEqual(['DT', 'DD']);
+    }
   });
 });

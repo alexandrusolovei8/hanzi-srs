@@ -33,6 +33,7 @@ function renderApp(ctx: ReturnType<typeof setupRepos>) {
       timeZone="UTC"
       persistStorage={persistStorage}
       share={() => Promise.resolve('shared')}
+      reviewTimings={{ tapGuardMs: 0 }}
     />,
   );
   return { persistStorage, user: userEvent.setup() };
@@ -282,6 +283,7 @@ describe('App review flow', () => {
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
         schedulerFactory={schedulerFactory}
+        reviewTimings={{ tapGuardMs: 0 }}
       />,
     );
     const user = userEvent.setup();

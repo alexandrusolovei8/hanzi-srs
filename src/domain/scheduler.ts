@@ -1,6 +1,7 @@
 // Scheduling port. The rest of the app depends on this interface, never on ts-fsrs directly:
 // the only implementation lives in `fsrs/tsFsrsScheduler.ts`, so upgrading or replacing the
 // library means touching that one file (plus its tests).
+import { MAX_ANSWER_MS } from './answerTime.ts';
 import type { Card, FsrsCardState, Grade, ReviewLog } from './card.ts';
 import { newEntityBase, touch, type EntityDeps } from './entity.ts';
 import { err, ok, type Result } from './result.ts';
@@ -84,7 +85,8 @@ export function rateCard(
     cardId: card.id,
     rating: grade,
     reviewedAt: now,
-    durationMs: Math.max(0, Math.round(durationMs)),
+    // SPEC §5 "Review session": capped, so a locked phone does not inflate the session "Time".
+    durationMs: Math.min(MAX_ANSWER_MS, Math.max(0, Math.round(durationMs))),
     fsrs: snapshot(card),
   };
   return ok({ card: updated, log });

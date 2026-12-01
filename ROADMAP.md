@@ -177,7 +177,7 @@ reproduced it first. Open or deferred:
       Deferred because it needs measuring on a real device first (no data near that size yet, ~100k logs fit in
       50 MB) and the merge is atomic, so a crash loses nothing. Options: parse once and keep the parsed backup,
       drop the text after the preview, build the snapshot without an extra copy.
-- [ ] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
+- [x] `RestoreScreen` shows "Created …" in the browser's time zone (same issue as finding 7, from M4); pass the app
       time zone.
 
 Second code review (2026-11-30, whole branch): 4 important and 4 minor findings fixed, each with a test that
@@ -203,15 +203,15 @@ Manual check on iPhone (installed Home Screen app):
 
 Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, before the tests).
 
-- [ ] Settings screen (desired retention, new cards per day, maximum reviews per day, day cutoff), device-local in `meta`
-- [ ] Home statistics: due today, reviewed today (per word and kind, all decks)
+- [x] Settings screen (desired retention, new cards per day, maximum reviews per day, day cutoff), device-local in `meta`
+- [x] Home statistics: due today, reviewed today (per word and kind, all decks)
 - [ ] Undo the last rating: 5-second window with the rating pending (not saved yet); saved on timeout, next rating,
       Back/Finish, unmount, `visibilitychange` hidden and `pagehide`. Known limit: if the system ends the app while a
       rating is pending, that rating is lost.
-- [ ] RestoreScreen: show the backup date in the app's time zone (it uses the browser's)
-- [ ] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears
-- [ ] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time"
-- [ ] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
+- [x] RestoreScreen: show the backup date in the app's time zone (it uses the browser's)
+- [x] From the code review, 2026-11-30: a fast double tap on a grade button can land on the next card's "Show answer" (same place) and reveal it — disable it while saving and briefly after a new card appears (done: 400 ms guard, `aria-disabled`, taps ignored)
+- [x] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time" (done: only visible time counts, capped at 60 s)
+- [x] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
 
 Manual check on iPhone (installed Home Screen app), settings:
 

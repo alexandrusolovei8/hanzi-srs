@@ -175,7 +175,8 @@ Settings screen, opened from home. One device-local value in `meta` (`settings`)
 - **Answer time.** `durationMs` counts only the time the page was visible between showing the card and rating it, and
   is capped at 60 s (Anki's default), so a locked phone or a forgotten tab does not inflate the session "Time".
 - **Double tap.** The grade buttons, "Show answer" and "Undo" are disabled while a save runs and for 400 ms after a new
-  card appears, so a second tap cannot land on the next card.
+  card appears, so a second tap cannot land on the next card. During those 400 ms the buttons are `aria-disabled` and
+  ignore taps but are not dimmed (it would flash on every card); during a save they are `disabled`.
 
 ### Statistics
 

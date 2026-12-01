@@ -34,6 +34,8 @@ interface AppProps {
   readonly schedulerFactory?: SchedulerFactory;
   readonly persistStorage?: () => Promise<boolean>;
   readonly random?: Random;
+  /** Review screen timings (undo window, double-tap guard); tests shorten them. */
+  readonly reviewTimings?: { readonly undoWindowMs?: number; readonly tapGuardMs?: number };
 }
 
 /**
@@ -58,6 +60,7 @@ export function App({
   schedulerFactory,
   persistStorage = requestPersistentStorage,
   random,
+  reviewTimings,
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
@@ -103,7 +106,9 @@ export function App({
     <main className={`${SCREEN} ${screen === 'import' ? 'max-w-3xl' : 'max-w-md'}`}>
       <Suspense fallback={<p role="status">Loading…</p>}>
         {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
-        {screen === 'restore' && <RestoreScreen backup={repos.backup} onClose={goHome} />}
+        {screen === 'restore' && (
+          <RestoreScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} />
+        )}
         {screen === 'merge' && (
           <MergeScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} share={share} />
         )}
@@ -118,6 +123,8 @@ export function App({
             timeZone={timeZone}
             onHome={goHome}
             schedulerFactory={schedulerFactory}
+            undoWindowMs={reviewTimings?.undoWindowMs}
+            tapGuardMs={reviewTimings?.tapGuardMs}
           />
         )}
       </Suspense>

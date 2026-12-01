@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  answerElapsed,
+  pauseAnswerTimer,
+  resumeAnswerTimer,
+  startAnswerTimer,
+  type AnswerTimer,
+} from '../../domain/answerTime.ts';
 import type { Grade } from '../../domain/card.ts';
 import type { Clock } from '../../domain/clock.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
@@ -15,6 +22,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
 import type { SaveBarrier } from './saveBarrier.ts';
+import { TAP_GUARD_MS } from './timing.ts';
 
 // ts-fsrs itself is only downloaded when the factory is first called (lazy chunk).
 const defaultSchedulerFactory = createTsFsrsSchedulerFactory();
@@ -32,8 +40,9 @@ export interface ReviewScreenProps {
    * TODO(M4b): not used yet.
    */
   readonly saveBarrier?: SaveBarrier | undefined;
-  /** Undo window and double-tap guard, shortened by tests. TODO(M4b): not used yet. */
+  /** Undo window, shortened by tests. TODO(M4b): not used yet. */
   readonly undoWindowMs?: number | undefined;
+  /** Buttons stay disabled this long after a new card appears (double-tap guard). */
   readonly tapGuardMs?: number | undefined;
 }
 
@@ -72,6 +81,7 @@ export default function ReviewScreen({
   timeZone,
   onHome,
   schedulerFactory = defaultSchedulerFactory,
+  tapGuardMs = TAP_GUARD_MS,
 }: ReviewScreenProps) {
   const id = useId();
   const [state, setState] = useState<ReviewState>();
@@ -85,16 +95,55 @@ export default function ReviewScreen({
   const [announcement, setAnnouncement] = useState('');
   // A ref, not only state: two taps in the same frame both see `saving === false`.
   const savingRef = useRef(false);
-  const shownAtRef = useRef(0);
+  /** Visible answer time of the card on screen (SPEC §5 "Review session": answer time). */
+  const timerRef = useRef<AnswerTimer>(startAnswerTimer(0));
+  /**
+   * Double-tap guard: true for tapGuardMs after a card appears, so the second tap of a double tap
+   * on a grade cannot land on the next card's "Show answer" (same place on screen). Buttons get
+   * aria-disabled and ignore taps meanwhile, without dimming for such a short time.
+   */
+  const [guarded, setGuarded] = useState(false);
+  /** Bumped every time a card is shown, to restart the guard even for the same card. */
+  const [shownCount, setShownCount] = useState(0);
 
   const show = useCallback(
     (next: ReviewState) => {
       setState(next);
       setRevealed(false);
-      shownAtRef.current = clock.now();
+      timerRef.current = startAnswerTimer(clock.now());
+      if (document.visibilityState === 'hidden') {
+        timerRef.current = pauseAnswerTimer(timerRef.current, clock.now());
+      }
+      setGuarded(tapGuardMs > 0);
+      setShownCount((n) => n + 1);
     },
-    [clock],
+    [clock, tapGuardMs],
   );
+
+  // Time with the page hidden (phone locked, another app) does not count as answer time.
+  useEffect(() => {
+    const onVisibility = () => {
+      timerRef.current =
+        document.visibilityState === 'hidden'
+          ? pauseAnswerTimer(timerRef.current, clock.now())
+          : resumeAnswerTimer(timerRef.current, clock.now());
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [clock]);
+
+  useEffect(() => {
+    // show() raised the guard; release it once the card has been on screen for tapGuardMs.
+    if (shownCount === 0 || tapGuardMs <= 0) return;
+    const timer = setTimeout(() => {
+      setGuarded(false);
+    }, tapGuardMs);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [shownCount, tapGuardMs]);
 
   const reload = useCallback(async () => {
     const next = await review.load(timeZone);
@@ -151,7 +200,7 @@ export default function ReviewScreen({
 
   async function handleRate(grade: Grade) {
     const current = state?.current;
-    if (!current || !scheduler || savingRef.current) return;
+    if (!current || !scheduler || savingRef.current || guarded) return;
     savingRef.current = true;
     setSaving(true);
     setError(undefined);
@@ -162,7 +211,7 @@ export default function ReviewScreen({
           scheduler,
           current.card.id,
           grade,
-          clock.now() - shownAtRef.current,
+          answerElapsed(timerRef.current, clock.now()),
         );
       } catch {
         setError('The rating could not be saved on this device. Try again.');
@@ -190,7 +239,7 @@ export default function ReviewScreen({
   }
 
   function handleReveal({ current }: ReviewState) {
-    if (!current) return;
+    if (!current || guarded) return;
     setRevealed(true);
     setAnnouncement(answerAnnouncement(current));
   }
@@ -298,6 +347,7 @@ export default function ReviewScreen({
                     key={grade}
                     type="button"
                     disabled={saving || !scheduler}
+                    aria-disabled={guarded || undefined}
                     onClick={() => void handleRate(grade)}
                     className={`${BIG_BUTTON} ${className}`}
                   >
@@ -308,6 +358,8 @@ export default function ReviewScreen({
             ) : (
               <button
                 type="button"
+                // Not `disabled`: the guard is too short to dim the button; taps are ignored.
+                aria-disabled={guarded || undefined}
                 onClick={() => {
                   handleReveal(state);
                 }}
@@ -410,20 +462,28 @@ function EmptyQueue({
 function Summary({ summary }: { readonly summary: SessionSummary }) {
   return (
     <dl className="mx-auto grid grid-cols-2 gap-x-6 gap-y-1 text-left" aria-label="Session summary">
-      <dt>Cards</dt>
-      <dd className="text-right tabular-nums">{summary.cards}</dd>
-      <dt>New</dt>
-      <dd className="text-right tabular-nums">{summary.newCards}</dd>
-      <dt>Ratings</dt>
-      <dd className="text-right tabular-nums">{summary.reviews}</dd>
+      <div className="contents">
+        <dt>Cards</dt>
+        <dd className="text-right tabular-nums">{summary.cards}</dd>
+      </div>
+      <div className="contents">
+        <dt>New</dt>
+        <dd className="text-right tabular-nums">{summary.newCards}</dd>
+      </div>
+      <div className="contents">
+        <dt>Ratings</dt>
+        <dd className="text-right tabular-nums">{summary.reviews}</dd>
+      </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
           <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>
           <dd className="text-right tabular-nums">{summary.byGrade[grade]}</dd>
         </div>
       ))}
-      <dt>Time</dt>
-      <dd className="text-right tabular-nums">{formatDuration(summary.totalMs)}</dd>
+      <div className="contents">
+        <dt>Time</dt>
+        <dd className="text-right tabular-nums">{formatDuration(summary.totalMs)}</dd>
+      </div>
     </dl>
   );
 }

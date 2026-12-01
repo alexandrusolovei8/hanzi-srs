@@ -23,7 +23,7 @@ type State =
 export interface RestoreScreenProps {
   readonly backup: Repositories['backup'];
   readonly onClose: () => void;
-  /** The app's time zone for the backup date. TODO(M4b): not used yet (browser time zone). */
+  /** The app's time zone for the backup date (like the Merge screen); the browser's if absent. */
   readonly timeZone?: string | undefined;
   /**
    * Waits for a pending rating save before touching data (SPEC §5 "Review session").
@@ -36,7 +36,7 @@ export interface RestoreScreenProps {
  * Choose a backup file → see what it contains → confirm explicitly that it REPLACES all data on
  * this device → restore (one transaction: on failure the current data stays).
  */
-export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
+export default function RestoreScreen({ backup, onClose, timeZone }: RestoreScreenProps) {
   const id = useId();
   const [state, setState] = useState<State>({ step: 'choose' });
   const [device, setDevice] = useState<DeviceDataCounts>();
@@ -129,7 +129,9 @@ export default function RestoreScreen({ backup, onClose }: RestoreScreenProps) {
         <div className="flex flex-col gap-4">
           <div className="rounded-lg border border-neutral-400 p-3">
             <p className="font-semibold">{state.fileName}</p>
-            <p className="text-sm">Created {new Date(state.preview.exportedAt).toLocaleString()}</p>
+            <p className="text-sm">
+              Created {new Date(state.preview.exportedAt).toLocaleString(undefined, { timeZone })}
+            </p>
             <ul className="mt-2 list-disc pl-5">
               <li>Decks: {state.preview.decks}</li>
               <li>Words: {state.preview.words}</li>
