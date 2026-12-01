@@ -1,5 +1,11 @@
 // Pure rules for the test-writer guard (test-writer-guard.mjs). Kept apart so they can be tested
 // without stdin: `npm run test:hooks`.
+//
+// A barrier, not a sandbox: these rules stop the agent from editing production files or running
+// other commands through its tools, but `npx vitest run` executes the test files the same agent
+// writes, and a test is arbitrary Node code (it could write to src/ when it runs). The guard keeps
+// an honest agent on its contract and makes mistakes visible; it does not contain a hostile one.
+// Review the tests it writes before running them outside the agent.
 
 const SEGMENT = /^[\w@-][\w.@-]*$/;
 

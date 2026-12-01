@@ -1,5 +1,6 @@
 // PreToolUse hook for the test-writer subagent (.claude/agents/test-writer.md).
-// Enforces its contract in code instead of trusting the prompt:
+// Enforces its contract in code instead of trusting the prompt (a barrier, not a sandbox: see
+// test-writer-rules.mjs):
 // - Edit/Write only on test files under src/ (*.test.ts, *.test.tsx).
 // - Bash only `npx vitest run <test paths> [-t "name"]` (rules in test-writer-rules.mjs).
 // Exit 0 = allow. Exit 2 = block; stderr is shown to the subagent.

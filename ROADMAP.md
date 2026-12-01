@@ -213,7 +213,7 @@ Spec: SPEC §5 "Settings", "Review session", "Statistics" (written 2026-12-01, b
 - [x] From the code review, 2026-11-30: cap the review `durationMs` (Anki: 60 s) — time with the phone locked counts today and inflates the session "Time" (done: only visible time counts, capped at 60 s)
 - [x] From the M5b code review, 2026-11-30: the review session summary (`ReviewScreen`) is an invalid `<dl>` — it mixes bare `dt`/`dd` pairs with `div` groups, like the practice summary fixed in M5b; screen readers may announce it inconsistently. Wrap every pair in a `div` group.
 
-**Status:** done 2026-12-01 on `feat/m4b` (not merged, not pushed). 740 tests, ~99.6% line coverage (domain, db,
+**Status:** done 2026-12-01 on `feat/m4b` (not merged, not pushed). 761 tests, ~99.6% line coverage (domain, db,
 importers). Settings tests were written first by the `test-writer` subagent from the spec (red before the
 implementation); stats, deferred fixes and the undo window were tested alongside the code. Settings is a lazy chunk.
 Not done: the iPhone manual checks below; `npm run test:hooks` (test-writer guard) is not in CI.
@@ -223,6 +223,36 @@ Not done: the iPhone manual checks below; `npm run test:hooks` (test-writer guar
   the error, then (busy, actions disabled) replaces the preview after another read; the test read the old region's
   text once. Fixed by waiting for the region's new content (same assertion). After the fix: 30/30 alone, 5/5 full
   suite with coverage (all that fit in the 10-minute budget).
+
+Review-screen concurrency, from three code reviews (2026-12-01). The reviews' line numbers did not match
+`ReviewScreen.tsx`, so each finding was treated as a hypothesis and reproduced with a failing test first; all of them
+reproduced. Fixed with one structural change instead of patches: every action (rate, Undo, Back, Done, retries,
+reloads, the timed save) runs in one serial queue; a "closed" check after every await stops state updates, database
+calls and reloads once the screen is gone; the card and the finished state are read after the awaits.
+
+- [x] `prepare` used the stored card's `updatedAt` as the stale reference: a card rated in another tab after it was
+      shown was rated again (now: the shown card's `updatedAt`, refused as stale)
+- [x] Back/Done during `prepare` left home and the rating was saved later, unwatched; Undo before the next card loaded
+      was overwritten by that load; a stale save after unmount reloaded (`review.load` writes); after a stale save the
+      old closure rated the next card; Back on the summary decided "finished" from the state before the save
+- [x] The save barrier learned about a rating only when its save started (a gate rendered before the review screen's
+      unmount saw nothing); a failed save retried successfully still showed "could not be saved" (now: tracked from
+      creation, settled once as saved / discarded / failed)
+- [x] A rating created while the page was hidden waited its undo window with frozen timers (now: saved at once)
+- [x] Undo was held by the 400 ms tap guard; Back/Done could run twice (now: Undo unguarded, Back/Done act once)
+- [x] A save that kept failing trapped the user on the screen (now: "Discard rating" with a confirmation)
+- [x] Tests with the real timings (5 s window, 400 ms guard) via fake timers, in the screen and in the App
+- [x] test-writer guard documented as a barrier, not a sandbox (a test it writes runs arbitrary Node code)
+
+Deferred from the same reviews:
+
+- [ ] The ts-fsrs scheduler is rebuilt after every rating: `setShown(undefined)` makes `desiredRetention` undefined
+      for a moment, so the effect runs the factory again; one failed rebuild sets "scheduler could not be loaded" for
+      the rest of the session. Keep the last known retention.
+- [ ] Focus is lost after rating (the grade group disappears) and after Undo (the button disappears): keyboard and
+      VoiceOver users start again from the top. Move the focus to a stable place (the card or "Show answer").
+- [ ] A "changed elsewhere" save refused by the timed save reloads the queue and hides an answer already revealed on
+      the next card (and restarts its answer timer). Keep the shown card when it is still first in the queue.
 
 Manual check on iPhone (installed Home Screen app), settings:
 
