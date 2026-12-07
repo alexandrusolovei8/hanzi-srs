@@ -87,7 +87,10 @@ Nothing is saved yet. The preview shows a summary and one row per word, each wit
 
 Tap **Import N words** to save, or **Back** to choose another file. At the end you see
 **✓ Imported into …** with how many words were added, restored, updated and skipped. Tap **Done**,
-or **Import another file**.
+or **Import more files**.
+
+You can pick several files at once and put them all in one deck, or one deck per file (named
+after the file). A broken file is listed under **Not imported** and the others are still imported.
 
 Importing the same file twice does not create duplicates.
 

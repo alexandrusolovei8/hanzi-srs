@@ -61,6 +61,21 @@ import screen of the app _installed on the Home Screen_ (its storage is separate
 ## Limits
 
 - Up to **2 MB** and **5000 rows** per file. Split bigger lists into several files.
+- Up to **20 files** and **5000 rows in total** per import.
+
+## Several files at once
+
+Pick several files in the file picker (on iPhone: **Select** in the Files app). Then choose:
+
+- **One deck for all files**: every row goes into the deck you pick. A hanzi repeated in a later
+  file is a duplicate of the first occurrence ("Same hanzi as a.csv, line 3").
+- **One deck per file**: each file goes into a deck named after it (`HSK 1.csv` → `HSK 1`). A deck
+  with that name (any case) is reused, so importing a file again adds no duplicates; otherwise a new
+  deck is created. Duplicates are checked per deck.
+
+A file with a file-level problem (not UTF-8, no header, too big…) is listed with its name and
+reason under **Not imported**; the other files go ahead. Everything you confirm is saved in one
+step: all decks get their words, or nothing is saved.
 
 ## What the preview shows
 

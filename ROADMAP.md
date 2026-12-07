@@ -281,6 +281,15 @@ would allow undo after a restart and several levels, but needs IndexedDB v3, bac
 merge union + conflict checks for undos, and an `undo` op in the merge property tests. Revisit if the 5-second window
 (option B) proves too short in real use.
 
+## Multi-file import
+
+- [x] Pick several CSV files at once (up to 20 files, 5000 rows in total); one deck for all files or one deck per file (named after the file, reusing a deck with that name)
+- [x] Per-file error report: a broken file is listed by name and left out, the others go ahead
+- [x] Duplicates across files (one deck: first occurrence wins, with file + line); per deck when one deck per file
+- [x] All decks written in one transaction (`imports.commitMany`)
+
+Manual check on iPhone: pick several files in the Files app (Select) — unverified.
+
 ## Real use
 
 - [ ] Use the installed app daily on iPhone; run the pending manual checks (M2, M4) and log what breaks or is missing
