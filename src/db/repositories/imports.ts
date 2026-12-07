@@ -15,6 +15,12 @@ export type DeckTarget =
   | { readonly kind: 'existing'; readonly deckId: string }
   | { readonly kind: 'new'; readonly name: string };
 
+/** The rows for one deck. */
+export interface ImportGroup {
+  readonly target: DeckTarget;
+  readonly candidates: readonly ImportCandidate[];
+}
+
 export interface CommitOptions {
   /** Update saved words whose pinyin/meaning/tags differ in the file (bumps `updatedAt`). */
   readonly updateChanged: boolean;
@@ -48,6 +54,76 @@ export function createImportRepository(db: HanziDb, deps: EntityDeps) {
   const words = createWordRepository(db, deps);
   const characters = createCharacterRepository(db);
 
+  async function writeGroup(
+    { target, candidates }: ImportGroup,
+    options: CommitOptions,
+  ): Promise<CommitSummary> {
+    const deckId =
+      target.kind === 'new' ? unwrapOrAbort(await decks.create(target.name)).id : target.deckId;
+    let added = 0;
+    let restored = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    for (const candidate of candidates) {
+      const existing = (
+        await db.words
+          .where('[deckId+hanzi]')
+          .equals([deckId, normalizeText(candidate.hanzi)])
+          .toArray()
+      ).find((w) => !isDeleted(w));
+
+      if (existing) {
+        const changes = candidateChanges(existing, candidate);
+        if (options.updateChanged && Object.keys(changes).length > 0) {
+          unwrapOrAbort(await words.update(existing.id, changes));
+          updated++;
+        } else {
+          skipped++;
+        }
+        continue;
+      }
+
+      const result = unwrapOrAbort(
+        await words.add({
+          deckId,
+          hanzi: candidate.hanzi,
+          pinyin: candidate.pinyin,
+          meaning: candidate.meaning,
+          meaningSource: 'user',
+          tags: candidate.tags,
+        }),
+      );
+      if (result.restored) restored++;
+      else added++;
+    }
+    return { deckId, added, restored, updated, skipped };
+  }
+
+  async function commitGroups(
+    groups: readonly ImportGroup[],
+    options: CommitOptions,
+  ): Promise<Result<CommitSummary[], RepoError>> {
+    try {
+      const summaries = await db.transaction(
+        'rw',
+        [db.decks, db.words, db.cards, db.characters],
+        async () => {
+          const written: CommitSummary[] = [];
+          for (const group of groups) written.push(await writeGroup(group, options));
+          await characters.rebuild();
+          // New words get their cards in the same transaction (restored words keep theirs).
+          await generateMissingCards(db, deps);
+          return written;
+        },
+      );
+      return ok(summaries);
+    } catch (error) {
+      if (error instanceof AbortImport) return err(error.repoError);
+      throw error;
+    }
+  }
+
   return {
     /** Data the preview needs to classify rows against a deck. */
     async previewContext(deckId: string): Promise<{ existing: Word[]; deletedHanzi: Set<string> }> {
@@ -69,64 +145,23 @@ export function createImportRepository(db: HanziDb, deps: EntityDeps) {
       candidates: readonly ImportCandidate[],
       options: CommitOptions,
     ): Promise<Result<CommitSummary, RepoError>> {
-      try {
-        const summary = await db.transaction(
-          'rw',
-          [db.decks, db.words, db.cards, db.characters],
-          async () => {
-            const deckId =
-              target.kind === 'new'
-                ? unwrapOrAbort(await decks.create(target.name)).id
-                : target.deckId;
-            let added = 0;
-            let restored = 0;
-            let updated = 0;
-            let skipped = 0;
+      const result = await commitGroups([{ target, candidates }], options);
+      if (!result.ok) return result;
+      const [summary] = result.value;
+      if (!summary) throw new Error('commit: no summary for the only group');
+      return ok(summary);
+    },
 
-            for (const candidate of candidates) {
-              const existing = (
-                await db.words
-                  .where('[deckId+hanzi]')
-                  .equals([deckId, normalizeText(candidate.hanzi)])
-                  .toArray()
-              ).find((w) => !isDeleted(w));
-
-              if (existing) {
-                const changes = candidateChanges(existing, candidate);
-                if (options.updateChanged && Object.keys(changes).length > 0) {
-                  unwrapOrAbort(await words.update(existing.id, changes));
-                  updated++;
-                } else {
-                  skipped++;
-                }
-                continue;
-              }
-
-              const result = unwrapOrAbort(
-                await words.add({
-                  deckId,
-                  hanzi: candidate.hanzi,
-                  pinyin: candidate.pinyin,
-                  meaning: candidate.meaning,
-                  meaningSource: 'user',
-                  tags: candidate.tags,
-                }),
-              );
-              if (result.restored) restored++;
-              else added++;
-            }
-
-            await characters.rebuild();
-            // New words get their cards in the same transaction (restored words keep theirs).
-            await generateMissingCards(db, deps);
-            return { deckId, added, restored, updated, skipped };
-          },
-        );
-        return ok(summary);
-      } catch (error) {
-        if (error instanceof AbortImport) return err(error.repoError);
-        throw error;
-      }
+    /**
+     * Like `commit`, for several decks at once (one deck per imported file): every group is
+     * written in the SAME transaction, so either all decks get their rows or none does.
+     * Summaries come back in the order of `groups`.
+     */
+    commitMany(
+      groups: readonly ImportGroup[],
+      options: CommitOptions,
+    ): Promise<Result<CommitSummary[], RepoError>> {
+      return commitGroups(groups, options);
     },
   };
 }

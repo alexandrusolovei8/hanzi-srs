@@ -139,6 +139,52 @@ describe('ImportRepository.commit', () => {
   });
 });
 
+describe('ImportRepository.commitMany', () => {
+  it('writes several decks in one go and returns a summary per deck, in order', async () => {
+    const { db, repos, deck, target } = await withDeck();
+    const summaries = unwrap(
+      await repos.imports.commitMany(
+        [
+          { target, candidates: [nihao] },
+          { target: { kind: 'new', name: 'Lesson 2' }, candidates: [nihao, xiexie] },
+        ],
+        { updateChanged: false },
+      ),
+    );
+    expect(summaries.map((s) => [s.added, s.skipped])).toEqual([
+      [1, 0],
+      [2, 0],
+    ]);
+    expect(summaries[0]?.deckId).toBe(deck.id);
+    expect((await repos.decks.list()).map((d) => d.name)).toEqual(['Lesson 1', 'Lesson 2']);
+    // The same hanzi in two decks is two words, each with its recognition card.
+    expect(await db.words.count()).toBe(3);
+    expect((await repos.characters.list()).map((c) => c.hanzi)).toEqual(['你', '好', '谢']);
+  });
+
+  it('is all-or-nothing across decks: a failure in the second deck rolls back the first', async () => {
+    const { db, repos, deck, target } = await withDeck();
+    const r = await repos.imports.commitMany(
+      [
+        { target, candidates: [nihao] },
+        { target: { kind: 'new', name: 'Doomed' }, candidates: [candidate('abc')] },
+      ],
+      { updateChanged: false },
+    );
+    expect(r.ok).toBe(false);
+    expect(await db.words.count()).toBe(0);
+    expect((await repos.decks.list()).map((d) => d.id)).toEqual([deck.id]);
+  });
+
+  it('accepts no groups', async () => {
+    const { repos } = setupRepos();
+    expect(await repos.imports.commitMany([], { updateChanged: false })).toEqual({
+      ok: true,
+      value: [],
+    });
+  });
+});
+
 describe('ImportRepository.previewContext', () => {
   it('splits active words from soft-deleted hanzi', async () => {
     const { repos, deck, target } = await withDeck();
