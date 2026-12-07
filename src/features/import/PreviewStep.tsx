@@ -1,5 +1,8 @@
 import { useId, useState } from 'react';
+import type { FileFailure } from '../../importers/batch.ts';
+import type { DeckGroup } from './destinations.ts';
 import {
+  describeFileFailure,
   describeRowError,
   describeRowStatus,
   describeRowWarning,
@@ -7,6 +10,7 @@ import {
 } from '../../importers/messages.ts';
 import {
   candidatesToCommit,
+  entryKey,
   pinyinSuggestion,
   type Preview,
   type PreviewRow,
@@ -47,10 +51,12 @@ function WarningBadge() {
 
 interface RowProps {
   readonly row: PreviewRow;
-  readonly onUseSuggestion: (line: number, pinyin: string) => void;
+  /** Show the File column (several files imported together). */
+  readonly showFile: boolean;
+  readonly onUseSuggestion: (key: string, pinyin: string) => void;
 }
 
-function Row({ row, onUseSuggestion }: RowProps) {
+function Row({ row, showFile, onUseSuggestion }: RowProps) {
   const { entry } = row;
   const suggestion = pinyinSuggestion(row);
   const statusNote = describeRowStatus(row);
@@ -64,6 +70,7 @@ function Row({ row, onUseSuggestion }: RowProps) {
 
   return (
     <tr className="border-t border-neutral-300 align-top dark:border-neutral-700">
+      {showFile && <td className="px-2 py-2 text-sm break-all">{entry.file}</td>}
       <td className="px-2 py-2 text-sm text-neutral-600 tabular-nums dark:text-neutral-300">
         {entry.line}
       </td>
@@ -97,7 +104,7 @@ function Row({ row, onUseSuggestion }: RowProps) {
           <button
             type="button"
             onClick={() => {
-              onUseSuggestion(entry.line, suggestion);
+              onUseSuggestion(entryKey(entry), suggestion);
             }}
             aria-label={`Use suggestion ${suggestion} for ${entry.hanzi}`}
             className="mt-2 min-h-11 rounded-lg border border-neutral-500 px-3 font-medium"
@@ -112,19 +119,24 @@ function Row({ row, onUseSuggestion }: RowProps) {
 
 interface Props {
   readonly preview: Preview;
-  readonly fileName: string;
-  readonly deckLabel: string;
+  /** Files whose rows are in the preview. */
+  readonly fileNames: readonly string[];
+  /** Picked files left out because of file-level errors. */
+  readonly failures: readonly FileFailure[];
+  /** Where the rows go: one entry per deck. */
+  readonly destinations: readonly Pick<DeckGroup, 'deckLabel' | 'fileNames' | 'target'>[];
   readonly busy: boolean;
   readonly error: string | undefined;
-  readonly onUseSuggestion: (line: number, pinyin: string) => void;
+  readonly onUseSuggestion: (key: string, pinyin: string) => void;
   readonly onBack: () => void;
   readonly onConfirm: (updateChanged: boolean) => void;
 }
 
 export function PreviewStep({
   preview,
-  fileName,
-  deckLabel,
+  fileNames,
+  failures,
+  destinations,
   busy,
   error,
   onUseSuggestion,
@@ -135,13 +147,60 @@ export function PreviewStep({
   const [updateChanged, setUpdateChanged] = useState(false);
   const { summary } = preview;
   const toWrite = candidatesToCommit(preview, { updateChanged }).length;
+  const showFile = fileNames.length > 1;
 
   return (
     <div className="flex flex-col gap-4" aria-busy={busy}>
-      <p>
-        <span className="font-semibold">{fileName}</span> → deck{' '}
-        <span className="font-semibold">{deckLabel}</span>
-      </p>
+      {destinations.length === 1 ? (
+        <p className="break-all">
+          <span className="font-semibold">
+            {showFile ? `${String(fileNames.length)} files` : fileNames[0]}
+          </span>{' '}
+          → deck <span className="font-semibold">{destinations[0]?.deckLabel}</span>
+        </p>
+      ) : (
+        <p className="font-semibold">
+          {fileNames.length} files → {destinations.length} decks
+        </p>
+      )}
+      {showFile && (
+        <ul aria-label="Files in this import" className="list-disc pl-5 text-sm break-all">
+          {destinations.flatMap((d) =>
+            d.fileNames.map((name) => (
+              <li key={name}>
+                {name}
+                {destinations.length > 1 && (
+                  <>
+                    {' '}
+                    → <span className="font-medium">{d.deckLabel}</span> (
+                    {d.target.kind === 'new' ? 'new deck' : 'existing deck'})
+                  </>
+                )}
+              </li>
+            )),
+          )}
+        </ul>
+      )}
+
+      {failures.length > 0 && (
+        <section
+          aria-labelledby={`${id}-failures`}
+          className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
+        >
+          <h2 id={`${id}-failures`} className="font-semibold">
+            ✕ Not imported: {failures.length} file{failures.length === 1 ? '' : 's'}
+          </h2>
+          <ul className="mt-1 list-disc pl-5 break-words">
+            {failures.flatMap(describeFileFailure).map((message, i) => (
+              <li key={`${String(i)}-${message}`}>{message}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm">
+            Fix {failures.length === 1 ? 'it' : 'them'} and import again; the other files are not
+            affected.
+          </p>
+        </section>
+      )}
 
       <section
         aria-labelledby={`${id}-summary`}
@@ -191,12 +250,19 @@ export function PreviewStep({
         className="max-h-[60dvh] overflow-auto rounded-lg border border-neutral-300 dark:border-neutral-700"
         tabIndex={0}
         role="region"
-        aria-label="Rows in the file (scrollable)"
+        aria-label={`Rows in the ${showFile ? 'files' : 'file'} (scrollable)`}
       >
         <table className="w-full min-w-[40rem] border-collapse text-left">
-          <caption className="sr-only">Preview of every row in the file</caption>
+          <caption className="sr-only">
+            Preview of every row in the {showFile ? 'files' : 'file'}
+          </caption>
           <thead className="sticky top-0 bg-neutral-100 text-sm dark:bg-neutral-800">
             <tr>
+              {showFile && (
+                <th scope="col" className="px-2 py-2">
+                  File
+                </th>
+              )}
               <th scope="col" className="px-2 py-2">
                 Line
               </th>
@@ -219,7 +285,12 @@ export function PreviewStep({
           </thead>
           <tbody>
             {preview.rows.map((row) => (
-              <Row key={row.entry.line} row={row} onUseSuggestion={onUseSuggestion} />
+              <Row
+                key={entryKey(row.entry)}
+                row={row}
+                showFile={showFile}
+                onUseSuggestion={onUseSuggestion}
+              />
             ))}
           </tbody>
         </table>

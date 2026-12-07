@@ -23,8 +23,8 @@ async function renderScreen(
   return { ...ctx, user, onClose };
 }
 
-async function choose(user: ReturnType<typeof userEvent.setup>, file: File) {
-  await user.upload(screen.getByLabelText('1. CSV file'), file);
+async function choose(user: ReturnType<typeof userEvent.setup>, file: File | File[]) {
+  await user.upload(screen.getByLabelText('1. CSV files'), file);
   await user.click(screen.getByRole('button', { name: 'Preview' }));
 }
 
@@ -38,7 +38,7 @@ const rowFor = (hanzi: string) => {
 describe('ImportScreen step 1', () => {
   it('offers a Safari/Files-friendly file picker and downloadable templates', async () => {
     await renderScreen();
-    const input = screen.getByLabelText('1. CSV file');
+    const input = screen.getByLabelText('1. CSV files');
     expect(input).toHaveAttribute('type', 'file');
     expect(input.getAttribute('accept')).toContain('.csv');
     expect(input.getAttribute('accept')).toContain('text/csv');
@@ -50,7 +50,7 @@ describe('ImportScreen step 1', () => {
   it('defaults to a new deck named after the file when there are no decks', async () => {
     const { user } = await renderScreen();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
-    await user.upload(screen.getByLabelText('1. CSV file'), csvFile(['hanzi\n你好']));
+    await user.upload(screen.getByLabelText('1. CSV files'), csvFile(['hanzi\n你好']));
     expect(screen.getByLabelText('New deck name')).toHaveValue('lesson-1');
     expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
   });
@@ -159,7 +159,7 @@ describe('ImportScreen step 2', () => {
     const file = csvFile(['hanzi,pinyin\n你好,nǐ hǎo\n谢谢,xièxie']);
     await choose(user, file);
     await user.click(await screen.findByRole('button', { name: 'Import 2 words' }));
-    await user.click(await screen.findByRole('button', { name: 'Import another file' }));
+    await user.click(await screen.findByRole('button', { name: 'Import more files' }));
 
     await choose(user, file);
     expect(await screen.findByRole('heading', { name: 'Summary: 2 rows' })).toBeInTheDocument();
@@ -179,12 +179,136 @@ describe('ImportScreen step 2', () => {
   it('shows an error and stays on the preview when the commit fails', async () => {
     const { user, repos } = await renderScreen();
     await choose(user, csvFile(['hanzi\n你好']));
-    vi.spyOn(repos.imports, 'commit').mockResolvedValueOnce({
+    vi.spyOn(repos.imports, 'commitMany').mockResolvedValueOnce({
       ok: false,
       error: { kind: 'not-found', id: 'x' },
     });
     await user.click(await screen.findByRole('button', { name: 'Import 1 word' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was imported');
     expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
+  });
+});
+
+describe('ImportScreen with several files', () => {
+  const lesson1 = csvFile(
+    ['hanzi,pinyin,meaning\n你好,nǐ hǎo,hello\n谢谢,xiè xie,thanks'],
+    'lesson-1.csv',
+  );
+  const lesson2 = csvFile(['hanzi,meaning\n你好,hi\n朋友,friend'], 'lesson-2.csv');
+  const broken = csvFile(['pinyin\nni'], 'broken.csv');
+
+  it('lets the picker select several files and lists them', async () => {
+    const { user } = await renderScreen();
+    expect(screen.getByLabelText('1. CSV files')).toHaveAttribute('multiple');
+    await user.upload(screen.getByLabelText('1. CSV files'), [lesson1, lesson2]);
+    expect(screen.getByText('2 files selected:')).toBeInTheDocument();
+    expect(screen.getByLabelText('New deck name')).toHaveValue('lesson-1');
+  });
+
+  it('imports all files into one deck; a word repeated in another file counts once', async () => {
+    const { user, repos } = await renderScreen();
+    await choose(user, [lesson1, lesson2]);
+
+    expect(await screen.findByRole('heading', { name: 'Summary: 4 rows' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'File' })).toBeInTheDocument();
+    expect(screen.getByText('Same hanzi as lesson-1.csv, line 2; skipped.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Import 3 words' }));
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('Imported 2 files into lesson-1');
+    expect(status).toHaveTextContent('Added: 3');
+
+    const decks = await repos.decks.list();
+    expect(decks.map((d) => d.name)).toEqual(['lesson-1']);
+    const words = await repos.words.listByDeck(decks[0]?.id ?? '');
+    expect(words.map((w) => w.hanzi)).toEqual(['你好', '谢谢', '朋友']);
+  });
+
+  it('reports a broken file by name and still imports the others', async () => {
+    const { user, db } = await renderScreen();
+    await choose(user, [broken, lesson1]);
+
+    const failures = await screen.findByRole('region', { name: /Not imported: 1 file/u });
+    expect(failures).toHaveTextContent('broken.csv: The header has no "hanzi" column');
+    await user.click(screen.getByRole('button', { name: 'Import 2 words' }));
+    // The deck name defaults to the first picked file; the user sees and can edit it in step 1.
+    expect(await screen.findByRole('status')).toHaveTextContent('Imported into broken');
+    expect(await db.words.count()).toBe(2);
+  });
+
+  it('stays on step 1 with every file named when no file can be read', async () => {
+    const { user, db } = await renderScreen();
+    const alsoBroken = csvFile(['hanzi\n'], 'empty.csv');
+    await choose(user, [broken, alsoBroken]);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('broken.csv:');
+    expect(alert).toHaveTextContent('empty.csv:');
+    expect(screen.getByText('Step 1 of 2')).toBeInTheDocument();
+    expect(await db.decks.count()).toBe(0);
+  });
+
+  it('creates one deck per file, reusing a deck with the file name', async () => {
+    let lesson2Id = '';
+    const { user, repos } = await renderScreen(async (r) => {
+      lesson2Id = unwrap(await r.decks.create('Lesson-2')).id;
+    });
+    await user.upload(screen.getByLabelText('1. CSV files'), [lesson1, lesson2]);
+    await user.click(screen.getByRole('radio', { name: /One deck per file/u }));
+
+    const plan = screen.getByRole('list', { name: 'Deck for each file' });
+    expect(plan).toHaveTextContent('lesson-1.csv → lesson-1 (new deck)');
+    expect(plan).toHaveTextContent('lesson-2.csv → Lesson-2 (existing deck)');
+    expect(screen.queryByRole('combobox', { name: '2. Deck' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText('2 files → 2 decks')).toBeInTheDocument();
+    // Per deck: 你好 is new in both decks, not a duplicate across files.
+    expect(screen.queryByText(/Same hanzi as/u)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Import 4 words' }));
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('Imported 2 files into 2 decks');
+    expect(status).toHaveTextContent('Added: 4');
+    expect(screen.getByRole('list', { name: 'Words added per deck' })).toHaveTextContent(
+      'lesson-1: 2 added',
+    );
+
+    const decks = await repos.decks.list();
+    expect(decks.map((d) => d.name)).toEqual(['lesson-1', 'Lesson-2']);
+    expect((await repos.words.listByDeck(lesson2Id)).map((w) => w.hanzi)).toEqual(['你好', '朋友']);
+  });
+
+  it('uses a suggestion in one file without touching the same line of another file', async () => {
+    const { user } = await renderScreen();
+    const a = csvFile(['hanzi,pinyin\n学习,xuexi'], 'a.csv');
+    const b = csvFile(['hanzi,pinyin\n学生,xuesheng'], 'b.csv');
+    await choose(user, [a, b]);
+    await user.click(await screen.findByRole('button', { name: 'Use suggestion xué xí for 学习' }));
+    expect(rowFor('学习').getByText('xué xí')).toBeInTheDocument();
+    expect(rowFor('学生').getByText('xuesheng')).toBeInTheDocument();
+  });
+
+  it('refuses more files than the limit before reading them', async () => {
+    const { user } = await renderScreen();
+    const many = Array.from({ length: 21 }, (_, i) => csvFile(['hanzi\n你'], `f${String(i)}.csv`));
+    await choose(user, many);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You picked 21 files; the limit is 20',
+    );
+  });
+
+  it('writes nothing when the commit of several decks fails', async () => {
+    const { user, repos, db } = await renderScreen();
+    await user.upload(screen.getByLabelText('1. CSV files'), [lesson1, lesson2]);
+    await user.click(screen.getByRole('radio', { name: /One deck per file/u }));
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    vi.spyOn(repos.imports, 'commitMany').mockResolvedValueOnce({
+      ok: false,
+      error: { kind: 'not-found', id: 'x' },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Import 4 words' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was imported');
+    expect(await db.decks.count()).toBe(0);
   });
 });
