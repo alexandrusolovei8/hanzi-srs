@@ -8,6 +8,8 @@ import { pinyinProTool } from './enrich/pinyinTool.ts';
 import {
   buildPreview,
   candidatesToCommit,
+  entryKey,
+  mergePreviews,
   pinyinSuggestion,
   withPinyin,
   type PreviewContext,
@@ -195,10 +197,48 @@ describe('use suggestion', () => {
     expect(second && pinyinSuggestion(second)).toBe('xiè xiè');
     expect(third && pinyinSuggestion(third)).toBeUndefined();
 
-    const fixed = withPinyin(entries, 2, 'nǐ hǎo');
+    const fixed = withPinyin(entries, '2', 'nǐ hǎo');
     expect(fixed[1]).toEqual(entries[1]);
     const rebuilt = buildPreview(fixed, ctx()).rows[0];
     expect(rebuilt?.warnings).toEqual([]);
     expect(rebuilt?.candidate?.pinyin).toBe('nǐ hǎo');
+  });
+});
+
+describe('several files', () => {
+  const a: RawEntry[] = [
+    { line: 2, hanzi: '你好', file: 'a.csv' },
+    { line: 3, hanzi: '谢谢', file: 'a.csv' },
+  ];
+  const b: RawEntry[] = [
+    { line: 2, hanzi: '你好', file: 'b.csv' },
+    { line: 3, hanzi: '你好', file: 'b.csv' },
+  ];
+
+  it('marks a hanzi seen in an earlier file as a duplicate of that file and line', () => {
+    const rows = buildPreview([...a, ...b], ctx()).rows;
+    expect(rows.map((r) => r.status)).toEqual(['new', 'new', 'duplicate', 'duplicate']);
+    expect(rows[2]).toMatchObject({ duplicateOfFile: 'a.csv', duplicateOfLine: 2 });
+    expect(rows[3]).toMatchObject({ duplicateOfFile: 'a.csv', duplicateOfLine: 2 });
+  });
+
+  it('keys rows by file and line, so a suggestion touches one file only', () => {
+    expect(entryKey({ line: 2 })).toBe('2');
+    expect(entryKey({ line: 2, file: 'a.csv' })).toBe('a.csv:2');
+    const fixed = withPinyin([...a, ...b], 'b.csv:2', 'nǐ hǎo');
+    expect(fixed.map((e) => e.pinyin)).toEqual([undefined, undefined, 'nǐ hǎo', undefined]);
+  });
+
+  it('merges previews: rows in order and counts summed', () => {
+    const first = buildPreview(a, ctx());
+    const second = buildPreview([...b, { line: 4, hanzi: 'abc', file: 'b.csv' }], ctx());
+    const merged = mergePreviews([first, second]);
+    expect(merged.rows).toEqual([...first.rows, ...second.rows]);
+    expect(merged.summary).toEqual({
+      total: 5,
+      byStatus: { new: 3, restore: 0, duplicate: 1, changed: 0, error: 1 },
+      withWarnings: 0,
+    });
+    expect(mergePreviews([]).summary.total).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeBatchError,
   describeImportError,
   describeRowError,
   describeRowStatus,
@@ -8,6 +9,7 @@ import {
   STATUS_LABEL,
 } from './messages.ts';
 import type { ImportError } from './types.ts';
+import type { BatchError } from './batch.ts';
 
 describe('describeImportError', () => {
   it('tells the user to save as CSV UTF-8 when decoding fails', () => {
@@ -73,8 +75,40 @@ describe('row messages', () => {
       'line 1',
     );
     expect(describeRowStatus({ ...base, status: 'duplicate' })).toContain('Already');
+  });
+
+  it('names the other file for a duplicate across files, not for one in the same file', () => {
+    const inB = { ...base, entry: { ...base.entry, file: 'b.csv' }, status: 'duplicate' as const };
+    expect(describeRowStatus({ ...inB, duplicateOfLine: 4, duplicateOfFile: 'a.csv' })).toBe(
+      'Same hanzi as a.csv, line 4; skipped.',
+    );
+    expect(describeRowStatus({ ...inB, duplicateOfLine: 4, duplicateOfFile: 'b.csv' })).toBe(
+      'Same hanzi as line 4; skipped.',
+    );
     expect(
       describeRowStatus({ ...base, status: 'changed', changedFields: ['meaning', 'tags'] }),
     ).toContain('meaning, tags');
+  });
+});
+
+describe('describeBatchError', () => {
+  it.each<[BatchError, string]>([
+    [{ kind: 'no-files' }, 'at least one file'],
+    [{ kind: 'too-many-files', files: 25, maxFiles: 20 }, 'You picked 25 files; the limit is 20'],
+    [{ kind: 'too-many-total-rows', rows: 6000, maxRows: 5000 }, '6000 rows'],
+  ])('%o', (error, expected) => {
+    expect(describeBatchError(error).join(' ')).toContain(expected);
+  });
+
+  it('lists every error of every file, prefixed with the file name', () => {
+    expect(
+      describeBatchError({
+        kind: 'all-files-failed',
+        failures: [
+          { fileName: 'a.csv', errors: [{ kind: 'empty' }, { kind: 'not-utf8' }] },
+          { fileName: 'b.csv', errors: [{ kind: 'no-rows' }] },
+        ],
+      }).map((m) => m.split(':')[0]),
+    ).toEqual(['a.csv', 'a.csv', 'b.csv']);
   });
 });

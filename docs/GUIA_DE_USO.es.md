@@ -99,7 +99,11 @@ con un estado:
 
 Toca **Import N words** (importar N palabras) para guardar, o **Back** (atrás) para elegir otro
 archivo. Al final verás **✓ Imported into …** con cuántas palabras se han añadido, restaurado,
-actualizado y omitido. Toca **Done** (hecho) o **Import another file** (importar otro archivo).
+actualizado y omitido. Toca **Done** (hecho) o **Import more files** (importar más archivos).
+
+Puedes elegir varios archivos a la vez y ponerlos todos en un mazo (**One deck for all files**) o
+un mazo por archivo, con el nombre del archivo (**One deck per file**). Un archivo con errores
+aparece en **Not imported** con el motivo, y los demás se importan igualmente.
 
 Importar dos veces el mismo archivo no crea duplicados.
 

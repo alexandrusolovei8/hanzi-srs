@@ -1,32 +1,49 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Deck } from '../../domain/deck.ts';
-import type { CommitSummary, DeckTarget, Repositories } from '../../db/repositories/index.ts';
+import type { CommitSummary, Repositories } from '../../db/repositories/index.ts';
+import type { FileFailure } from '../../importers/batch.ts';
 import { pinyinProTool, type PinyinTool } from '../../importers/enrich/pinyinTool.ts';
-import { describeImportError } from '../../importers/messages.ts';
+import { describeBatchError } from '../../importers/messages.ts';
 import {
   buildPreview,
   candidatesToCommit,
+  mergePreviews,
   withPinyin,
   type PreviewContext,
 } from '../../importers/preview.ts';
-import { readImportFile } from '../../importers/readFile.ts';
+import { readImportFiles } from '../../importers/readFile.ts';
 import type { RawEntry } from '../../importers/types.ts';
 import { ChooseFileStep, type ChooseFileResult } from './ChooseFileStep.tsx';
+import { planDeckGroups, type DeckGroup } from './destinations.ts';
 import { PreviewStep } from './PreviewStep.tsx';
+
+/** One deck of the import: its files' rows, classified against that deck only. */
+interface PreviewGroup extends DeckGroup {
+  readonly entries: readonly RawEntry[];
+  readonly context: PreviewContext;
+}
 
 interface PreviewState {
   readonly step: 'preview';
-  readonly fileName: string;
-  readonly target: DeckTarget;
+  readonly fileNames: readonly string[];
+  /** Picked files left out because of file-level errors; the others are imported. */
+  readonly failures: readonly FileFailure[];
+  readonly groups: readonly PreviewGroup[];
+}
+
+interface DeckResult {
   readonly deckLabel: string;
-  readonly entries: readonly RawEntry[];
-  readonly context: PreviewContext;
+  readonly summary: CommitSummary;
 }
 
 type State =
   | { readonly step: 'choose' }
   | PreviewState
-  | { readonly step: 'done'; readonly deckLabel: string; readonly summary: CommitSummary };
+  | {
+      readonly step: 'done';
+      readonly fileCount: number;
+      readonly results: readonly DeckResult[];
+    };
 
 export interface ImportScreenProps {
   readonly repos: Pick<Repositories, 'decks' | 'imports'>;
@@ -35,7 +52,15 @@ export interface ImportScreenProps {
   readonly pinyin?: PinyinTool;
 }
 
-/** Two steps: choose file + deck → preview + confirm. Loaded lazily (pulls in pinyin-pro). */
+function total(results: readonly DeckResult[], key: Exclude<keyof CommitSummary, 'deckId'>) {
+  return results.reduce((sum, r) => sum + r.summary[key], 0);
+}
+
+/**
+ * Two steps: choose files + destination → preview + confirm. Several files go into one deck or
+ * one deck per file; either way they are written in one transaction (all or nothing).
+ * Loaded lazily (pulls in pinyin-pro).
+ */
 export default function ImportScreen({
   repos,
   onClose,
@@ -58,30 +83,42 @@ export default function ImportScreen({
   }, [repos, state.step]);
 
   const preview = useMemo(
-    () => (state.step === 'preview' ? buildPreview(state.entries, state.context) : undefined),
+    () =>
+      state.step === 'preview'
+        ? mergePreviews(state.groups.map((g) => buildPreview(g.entries, g.context)))
+        : undefined,
     [state],
   );
 
-  async function handleChoose({ file, target, deckLabel }: ChooseFileResult) {
+  async function handleChoose({ files, destination }: ChooseFileResult) {
     setBusy(true);
     setFileErrors([]);
     try {
-      const parsed = await readImportFile(file);
-      if (!parsed.ok) {
-        setFileErrors(parsed.error.map(describeImportError));
+      const batch = await readImportFiles(files);
+      if (!batch.ok) {
+        setFileErrors(describeBatchError(batch.error));
         return;
       }
-      const saved =
-        target.kind === 'existing'
-          ? await repos.imports.previewContext(target.deckId)
-          : { existing: [], deletedHanzi: new Set<string>() };
+      const planned = planDeckGroups(destination, batch.value.fileNames, decks ?? []);
+      const groups: PreviewGroup[] = [];
+      for (const group of planned) {
+        const saved =
+          group.target.kind === 'existing'
+            ? await repos.imports.previewContext(group.target.deckId)
+            : { existing: [], deletedHanzi: new Set<string>() };
+        groups.push({
+          ...group,
+          entries: batch.value.entries.filter(
+            (e) => e.file !== undefined && group.fileNames.includes(e.file),
+          ),
+          context: { ...saved, pinyin },
+        });
+      }
       setState({
         step: 'preview',
-        fileName: file.name,
-        target,
-        deckLabel,
-        entries: parsed.value,
-        context: { ...saved, pinyin },
+        fileNames: batch.value.fileNames,
+        failures: batch.value.failures,
+        groups,
       });
     } finally {
       setBusy(false);
@@ -89,19 +126,36 @@ export default function ImportScreen({
   }
 
   async function handleConfirm(current: PreviewState, updateChanged: boolean) {
-    const candidates = candidatesToCommit(buildPreview(current.entries, current.context), {
-      updateChanged,
-    });
+    // Decks with nothing to write are left out, so no empty deck is created.
+    const toWrite = current.groups
+      .map((group) => ({
+        group,
+        candidates: candidatesToCommit(buildPreview(group.entries, group.context), {
+          updateChanged,
+        }),
+      }))
+      .filter((g) => g.candidates.length > 0);
     setBusy(true);
     setCommitError(undefined);
     try {
-      const result = await repos.imports.commit(current.target, candidates, { updateChanged });
-      if (result.ok)
-        setState({ step: 'done', deckLabel: current.deckLabel, summary: result.value });
-      else
+      const result = await repos.imports.commitMany(
+        toWrite.map(({ group, candidates }) => ({ target: group.target, candidates })),
+        { updateChanged },
+      );
+      if (result.ok) {
+        setState({
+          step: 'done',
+          fileCount: current.fileNames.length,
+          results: result.value.map((summary, i) => ({
+            deckLabel: toWrite[i]?.group.deckLabel ?? '',
+            summary,
+          })),
+        });
+      } else {
         setCommitError(
           `Nothing was imported (${result.error.kind}). Check the rows and try again.`,
         );
+      }
     } finally {
       setBusy(false);
     }
@@ -133,12 +187,19 @@ export default function ImportScreen({
       {state.step === 'preview' && preview && (
         <PreviewStep
           preview={preview}
-          fileName={state.fileName}
-          deckLabel={state.deckLabel}
+          fileNames={state.fileNames}
+          failures={state.failures}
+          destinations={state.groups}
           busy={busy}
           error={commitError}
-          onUseSuggestion={(line, suggested) => {
-            setState({ ...state, entries: withPinyin(state.entries, line, suggested) });
+          onUseSuggestion={(key, suggested) => {
+            setState({
+              ...state,
+              groups: state.groups.map((g) => ({
+                ...g,
+                entries: withPinyin(g.entries, key, suggested),
+              })),
+            });
           }}
           onBack={() => {
             setCommitError(undefined);
@@ -151,13 +212,28 @@ export default function ImportScreen({
       {state.step === 'done' && (
         <div className="flex flex-col gap-4">
           <div role="status" className="rounded-lg border-2 border-green-700 p-3">
-            <p className="font-semibold">✓ Imported into {state.deckLabel}</p>
+            <p className="font-semibold">
+              ✓ Imported {state.fileCount > 1 ? `${String(state.fileCount)} files ` : ''}into{' '}
+              {state.results.length === 1
+                ? state.results[0]?.deckLabel
+                : `${String(state.results.length)} decks`}
+            </p>
             <ul className="mt-1 list-disc pl-5">
-              <li>Added: {state.summary.added}</li>
-              <li>Restored: {state.summary.restored}</li>
-              <li>Updated: {state.summary.updated}</li>
-              <li>Skipped (already saved): {state.summary.skipped}</li>
+              <li>Added: {total(state.results, 'added')}</li>
+              <li>Restored: {total(state.results, 'restored')}</li>
+              <li>Updated: {total(state.results, 'updated')}</li>
+              <li>Skipped (already saved): {total(state.results, 'skipped')}</li>
             </ul>
+            {state.results.length > 1 && (
+              <ul aria-label="Words added per deck" className="mt-2 list-disc pl-5 text-sm">
+                {state.results.map((r) => (
+                  <li key={r.summary.deckId}>
+                    {r.deckLabel}: {r.summary.added + r.summary.restored} added, {r.summary.updated}{' '}
+                    updated
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <button
             type="button"
@@ -166,7 +242,7 @@ export default function ImportScreen({
             }}
             className="min-h-11 rounded-lg border border-neutral-500 px-4 font-medium"
           >
-            Import another file
+            Import more files
           </button>
           <button
             type="button"

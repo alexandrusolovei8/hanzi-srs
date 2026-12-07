@@ -16,7 +16,7 @@ import { createWordRepository } from './words.ts';
 export type { BackupFile, DeviceDataCounts } from './backup.ts';
 export type { MergePreview, MergeSummary, UndoInfo } from '../backup/merge.ts';
 export type { RepoError } from './errors.ts';
-export type { CommitOptions, CommitSummary, DeckTarget } from './imports.ts';
+export type { CommitOptions, CommitSummary, DeckTarget, ImportGroup } from './imports.ts';
 export type { PracticeDeck } from './practice.ts';
 export type { ReviewItem, ReviewOverview, ReviewReadOptions, ReviewState } from './review.ts';
 export type { SettingsSaveError } from './settings.ts';

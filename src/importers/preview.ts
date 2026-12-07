@@ -42,6 +42,8 @@ export interface PreviewRow {
   readonly changedFields?: readonly ImportField[];
   /** For in-file duplicates: line of the first occurrence. */
   readonly duplicateOfLine?: number;
+  /** For duplicates across files: file of the first occurrence (when entries carry `file`). */
+  readonly duplicateOfFile?: string;
   /** For `duplicate`/`changed` rows matching a saved word. */
   readonly existingWordId?: string;
 }
@@ -108,10 +110,15 @@ function enrich(entry: RawEntry, hanzi: string, tool: PinyinTool) {
   return { candidate, warnings, pinyinGenerated };
 }
 
+interface Occurrence {
+  readonly file: string | undefined;
+  readonly line: number;
+}
+
 function classify(
   entry: RawEntry,
   ctx: PreviewContext,
-  firstLineByHanzi: Map<string, number>,
+  firstByHanzi: Map<string, Occurrence>,
 ): PreviewRow {
   const hanzi = normalizeText(entry.hanzi);
   const errors = rowErrors(entry, hanzi);
@@ -122,9 +129,16 @@ function classify(
   const { candidate, warnings, pinyinGenerated } = enrich(entry, hanzi, ctx.pinyin);
   const base = { entry, errors, warnings, pinyinGenerated };
 
-  const firstLine = firstLineByHanzi.get(hanzi);
-  if (firstLine !== undefined) return { ...base, status: 'duplicate', duplicateOfLine: firstLine };
-  firstLineByHanzi.set(hanzi, entry.line);
+  const first = firstByHanzi.get(hanzi);
+  if (first !== undefined) {
+    return {
+      ...base,
+      status: 'duplicate',
+      duplicateOfLine: first.line,
+      ...(first.file === undefined ? {} : { duplicateOfFile: first.file }),
+    };
+  }
+  firstByHanzi.set(hanzi, { file: entry.file, line: entry.line });
 
   const existing = ctx.existing.find((w) => w.hanzi === hanzi);
   if (existing) {
@@ -143,10 +157,13 @@ function classify(
   return { ...base, status, candidate };
 }
 
-/** Pure: classifies every parsed row against the file itself and the target deck. */
+/**
+ * Pure: classifies every parsed row against the earlier rows (of the same file or of files picked
+ * before it: the first occurrence wins) and the target deck.
+ */
 export function buildPreview(entries: readonly RawEntry[], ctx: PreviewContext): Preview {
-  const firstLineByHanzi = new Map<string, number>();
-  const rows = entries.map((entry) => classify(entry, ctx, firstLineByHanzi));
+  const firstByHanzi = new Map<string, Occurrence>();
+  const rows = entries.map((entry) => classify(entry, ctx, firstByHanzi));
 
   const byStatus: Record<RowStatus, number> = {
     new: 0,
@@ -188,10 +205,36 @@ export function pinyinSuggestion(row: PreviewRow): string | undefined {
   return undefined;
 }
 
+/** Identifies a row: its file (when several are imported) and line. Usable as a React key. */
+export function entryKey(entry: Pick<RawEntry, 'file' | 'line'>): string {
+  return entry.file === undefined ? String(entry.line) : `${entry.file}:${String(entry.line)}`;
+}
+
 /**
- * Returns the entries with the pinyin of the row at `line` replaced: an explicit user choice,
- * after which the preview is rebuilt (the row's warning disappears).
+ * Returns the entries with the pinyin of the row with key `key` (see `entryKey`) replaced: an
+ * explicit user choice, after which the preview is rebuilt (the row's warning disappears).
  */
-export function withPinyin(entries: readonly RawEntry[], line: number, pinyin: string): RawEntry[] {
-  return entries.map((entry) => (entry.line === line ? { ...entry, pinyin } : entry));
+export function withPinyin(entries: readonly RawEntry[], key: string, pinyin: string): RawEntry[] {
+  return entries.map((entry) => (entryKey(entry) === key ? { ...entry, pinyin } : entry));
+}
+
+/** Pure: one preview for display made of several (one per deck), rows in order, counts summed. */
+export function mergePreviews(previews: readonly Preview[]): Preview {
+  const byStatus: Record<RowStatus, number> = {
+    new: 0,
+    restore: 0,
+    duplicate: 0,
+    changed: 0,
+    error: 0,
+  };
+  let total = 0;
+  let withWarnings = 0;
+  for (const { summary } of previews) {
+    total += summary.total;
+    withWarnings += summary.withWarnings;
+    for (const status of Object.keys(byStatus) as RowStatus[]) {
+      byStatus[status] += summary.byStatus[status];
+    }
+  }
+  return { rows: previews.flatMap((p) => p.rows), summary: { total, byStatus, withWarnings } };
 }

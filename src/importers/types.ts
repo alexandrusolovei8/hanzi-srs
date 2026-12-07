@@ -4,6 +4,10 @@ import type { Result } from '../domain/result.ts';
 export const IMPORT_LIMITS = {
   maxFileBytes: 2 * 1024 * 1024,
   maxRows: 5000,
+  /** Files picked together in one import. */
+  maxFiles: 20,
+  /** Rows of all the files picked together (keeps one preview table phone-sized). */
+  maxTotalRows: 5000,
 } as const;
 
 /**
@@ -18,6 +22,11 @@ export interface RawEntry {
   readonly tags?: readonly string[];
   /** Non-empty cells beyond the header's columns (usually a separator or quoting mistake). */
   readonly extraCells?: number;
+  /**
+   * Name of the source file, set when several files are imported together (unique within the
+   * import). Together with `line` it identifies the row.
+   */
+  readonly file?: string;
 }
 
 /** File-level problems: nothing is imported when any of these occur. */

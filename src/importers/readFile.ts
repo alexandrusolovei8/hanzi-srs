@@ -1,4 +1,11 @@
 import { err, type Result } from '../domain/result.ts';
+import {
+  checkFileCount,
+  combineFiles,
+  type Batch,
+  type BatchError,
+  type FileOutcome,
+} from './batch.ts';
 import { csvImporter } from './csv/csvImporter.ts';
 import { decodeUtf8 } from './decode.ts';
 import { IMPORT_LIMITS, type ImportError, type Importer, type RawEntry } from './types.ts';
@@ -19,4 +26,21 @@ export async function readImportFile(
   const text = decodeUtf8(new Uint8Array(await file.arrayBuffer()));
   if (!text.ok) return err([text.error]);
   return importer.parse(text.value);
+}
+
+/**
+ * Reads picked files one after another (one file in memory at a time) and combines them.
+ * The file count is checked before anything is read.
+ */
+export async function readImportFiles(
+  files: readonly File[],
+  importer: Importer = csvImporter,
+): Promise<Result<Batch, BatchError>> {
+  const counted = checkFileCount(files.length);
+  if (!counted.ok) return counted;
+  const outcomes: FileOutcome[] = [];
+  for (const file of files) {
+    outcomes.push({ fileName: file.name, result: await readImportFile(file, importer) });
+  }
+  return combineFiles(outcomes);
 }

@@ -1,5 +1,6 @@
 import { CSV_COLUMNS, TAG_SEPARATOR } from './csv/csvImporter.ts';
 import type { PreviewRow, RowError, RowStatus, RowWarning } from './preview.ts';
+import type { BatchError, FileFailure } from './batch.ts';
 import type { ImportError } from './types.ts';
 
 const COLUMN_LIST = CSV_COLUMNS.join(', ');
@@ -80,13 +81,39 @@ export function describeRowStatus(row: PreviewRow): string {
     case 'restore':
       return 'Restores a word you deleted from this deck.';
     case 'duplicate':
-      return row.duplicateOfLine !== undefined
-        ? `Same hanzi as line ${String(row.duplicateOfLine)}; skipped.`
-        : 'Already in this deck with the same data; skipped.';
+      if (row.duplicateOfLine === undefined) {
+        return 'Already in this deck with the same data; skipped.';
+      }
+      return row.duplicateOfFile !== undefined && row.duplicateOfFile !== row.entry.file
+        ? `Same hanzi as ${row.duplicateOfFile}, line ${String(row.duplicateOfLine)}; skipped.`
+        : `Same hanzi as line ${String(row.duplicateOfLine)}; skipped.`;
     case 'changed':
       return `Already in this deck; differs in ${(row.changedFields ?? []).join(', ')}.`;
     case 'new':
     case 'error':
       return '';
   }
+}
+
+/** User-facing explanation of why a group of picked files cannot be imported together. */
+export function describeBatchError(error: BatchError): string[] {
+  switch (error.kind) {
+    case 'no-files':
+      return ['Pick at least one file.'];
+    case 'too-many-files':
+      return [
+        `You picked ${String(error.files)} files; the limit is ${String(error.maxFiles)} at a time. Import them in smaller groups.`,
+      ];
+    case 'too-many-total-rows':
+      return [
+        `Together the files have ${String(error.rows)} rows; the limit is ${String(error.maxRows)} per import. Import them in smaller groups.`,
+      ];
+    case 'all-files-failed':
+      return error.failures.flatMap(describeFileFailure);
+  }
+}
+
+/** One message per file-level error, prefixed with the file name. */
+export function describeFileFailure(failure: FileFailure): string[] {
+  return failure.errors.map((e) => `${failure.fileName}: ${describeImportError(e)}`);
 }
