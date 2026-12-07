@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { readImportFile } from './readFile.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { readImportFile, readImportFiles } from './readFile.ts';
 import { IMPORT_LIMITS } from './types.ts';
 
 describe('readImportFile', () => {
@@ -36,5 +36,33 @@ describe('readImportFile', () => {
       ok: false,
       error: [{ kind: 'missing-hanzi-column', found: ['pinyin'] }],
     });
+  });
+});
+
+describe('readImportFiles', () => {
+  const file = (content: string, name: string) => new File([content], name);
+
+  it('reads every file and combines them', async () => {
+    const result = await readImportFiles([file('hanzi\n你', 'a.csv'), file('pinyin\nni', 'b.csv')]);
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        fileNames: ['a.csv'],
+        entries: [{ line: 2, hanzi: '你', file: 'a.csv' }],
+        failures: [
+          { fileName: 'b.csv', errors: [{ kind: 'missing-hanzi-column', found: ['pinyin'] }] },
+        ],
+      },
+    });
+  });
+
+  it('refuses too many files without reading any', async () => {
+    const files = Array.from({ length: IMPORT_LIMITS.maxFiles + 1 }, (_, i) =>
+      file('hanzi\n你', `${String(i)}.csv`),
+    );
+    const reads = files.map((f) => vi.spyOn(f, 'arrayBuffer'));
+    const result = await readImportFiles(files);
+    expect(result.ok).toBe(false);
+    for (const read of reads) expect(read).not.toHaveBeenCalled();
   });
 });
