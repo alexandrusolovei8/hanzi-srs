@@ -9,6 +9,7 @@ import { createSaveBarrier } from './features/review/saveBarrier.ts';
 import { SaveGate } from './features/review/SaveGate.tsx';
 import { requestPersistentStorage } from './platform/storage.ts';
 import { systemClock, systemTimeZone } from './platform/system.ts';
+import { watchForAppUpdates } from './platform/updates.ts';
 import { getRepositories } from './services.ts';
 
 // Lazy chunks: the importer carries pinyin-pro, review carries the scheduler adapter; none of the
@@ -42,7 +43,15 @@ interface AppProps {
   readonly reviewTimings?: { readonly undoWindowMs?: number; readonly tapGuardMs?: number };
   /** Reads the licences text; the precached THIRD_PARTY_LICENSES.txt by default. */
   readonly loadLicenses?: () => Promise<string>;
+  /** Reports a new app version taking over (service worker); returns a stop function. */
+  readonly watchUpdates?: (onUpdate: () => void) => () => void;
+  /** Loads the page again, into the new version. */
+  readonly reload?: () => void;
 }
+
+const reloadPage = () => {
+  window.location.reload();
+};
 
 /**
  * Startup work before the home screen computes what is due: create cards for words that have
@@ -68,6 +77,8 @@ export function App({
   random,
   reviewTimings,
   loadLicenses,
+  watchUpdates = watchForAppUpdates,
+  reload = reloadPage,
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
@@ -78,6 +89,8 @@ export function App({
    */
   const [saveBarrier] = useState(createSaveBarrier);
   const [ready, setReady] = useState(false);
+  /** A new version took over: this page runs old code whose lazy chunks may be gone. */
+  const [updateReady, setUpdateReady] = useState(false);
   const goHome = () => {
     setScreen('home');
   };
@@ -91,6 +104,28 @@ export function App({
       active = false;
     };
   }, [repos, persistStorage]);
+
+  useEffect(
+    () =>
+      watchUpdates(() => {
+        setUpdateReady(true);
+      }),
+    [watchUpdates],
+  );
+
+  // Reload into the new version on the home screen only, once the last rating is saved: never in
+  // the middle of a review, an import or a restore. A failed save keeps its alert on screen; the
+  // reload then waits for the next visit to home.
+  useEffect(() => {
+    if (!updateReady || screen !== 'home') return;
+    let active = true;
+    void saveBarrier.settled().then((outcome) => {
+      if (active && outcome !== 'failed') reload();
+    });
+    return () => {
+      active = false;
+    };
+  }, [updateReady, screen, saveBarrier, reload]);
 
   if (!ready) {
     return (
