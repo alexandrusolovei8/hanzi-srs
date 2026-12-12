@@ -46,6 +46,13 @@ export default defineConfig({
         // licences screen.
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,csv,txt}'],
         cleanupOutdatedCaches: true,
+        // Activate a new version as soon as it is installed. registerType 'autoUpdate' only sets
+        // these with injectRegister 'auto'; with 'script-defer' they stay off and the new worker
+        // waits until every page of the old one is closed, which an iPhone Home Screen app
+        // practically never does (it stayed on a weeks-old version). The app reloads into the new
+        // version from the home screen (src/platform/updates.ts, App.tsx).
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],

@@ -413,3 +413,78 @@ describe('App — undo window (SPEC §5 "Review session")', () => {
     }
   });
 });
+
+describe('App — new version (service worker update)', () => {
+  function renderWithUpdates(ctx: ReturnType<typeof setupRepos>) {
+    let announce: () => void = () => undefined;
+    const watchUpdates = vi.fn((onUpdate: () => void) => {
+      announce = onUpdate;
+      return () => undefined;
+    });
+    const reload = vi.fn();
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        reviewTimings={{ tapGuardMs: 0 }}
+        watchUpdates={watchUpdates}
+        reload={reload}
+      />,
+    );
+    return {
+      reload,
+      watchUpdates,
+      newVersion: () => {
+        act(() => {
+          announce();
+        });
+      },
+      user: userEvent.setup(),
+    };
+  }
+
+  it('reloads into the new version right away on the home screen', async () => {
+    const { reload, watchUpdates, newVersion } = renderWithUpdates(setupRepos());
+    await home();
+    expect(watchUpdates).toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    newVersion();
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('waits until the user is back home before reloading', async () => {
+    const { reload, newVersion, user } = renderWithUpdates(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Import words' }));
+    await screen.findByRole('heading', { name: 'Import words' });
+    newVersion();
+    // Give a wrongly placed reload the chance to happen.
+    await act(() => Promise.resolve());
+    expect(reload).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('does not interrupt a review, and reloads home after the rating is saved', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好', '谢谢');
+    const { reload, newVersion, user } = renderWithUpdates(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    newVersion();
+    await rate(user, 'Easy');
+    await screen.findByText('谢谢');
+    expect(reload).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    await waitFor(() => {
+      expect(reload).toHaveBeenCalledOnce();
+    });
+    expect(await screen.findByText('1 card due')).toBeInTheDocument(); // the rating was saved
+  });
+});
