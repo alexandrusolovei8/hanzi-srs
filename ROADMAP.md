@@ -299,7 +299,7 @@ GitHub Pages; the round trip reuses the tested merge.
 - [x] `mergeForSync` (merge the server copy, tell whether the server lacks anything) + `lastSyncAt`
 - [x] `runSync` round trip with compare-and-swap on `version` and retries
 - [x] Supabase adapter (email + password, pull/push) as a lazy chunk; Sync screen and home button when configured
-- [ ] Owner: create the Supabase project, run the migration, create the user, disable sign-ups, set the Actions variables
+- [ ] Owner: create the Supabase project, run the migration, create the user, disable sign-ups (URL + key are in `.env.production`)
 - [ ] Manual check: laptop → desktop → iPhone round trip (export a backup on the iPhone first)
 - [ ] Later: sync automatically on opening the app and after a review session
 
