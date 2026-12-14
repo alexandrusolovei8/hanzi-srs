@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { Clock } from './domain/clock.ts';
 import type { Random } from './domain/practice.ts';
 import type { SchedulerFactory } from './domain/scheduler.ts';
@@ -8,6 +8,8 @@ import { HomeScreen, type HomeTarget } from './features/home/HomeScreen.tsx';
 import { createSaveBarrier } from './features/review/saveBarrier.ts';
 import { SaveGate } from './features/review/SaveGate.tsx';
 import { requestPersistentStorage } from './platform/storage.ts';
+import type { SyncConnection } from './platform/supabaseSync.ts';
+import { readSyncConfig, type SyncConfig } from './platform/syncConfig.ts';
 import { systemClock, systemTimeZone } from './platform/system.ts';
 import { watchForAppUpdates } from './platform/updates.ts';
 import { getRepositories } from './services.ts';
@@ -24,6 +26,14 @@ const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen.tsx
 const LicensesScreen = lazy(() => import('./features/licenses/LicensesScreen.tsx'));
 // Carries pinyin-pro (shared chunk with the importer) for the pinyin above the exercises.
 const ExercisesScreen = lazy(() => import('./features/exercises/ExercisesScreen.tsx'));
+// Cloud sync; supabase-js is loaded only when the screen first connects (connectToSupabase).
+const SyncScreen = lazy(() => import('./features/sync/SyncScreen.tsx'));
+
+/** Opens the Supabase connection; its module (and supabase-js) is a separate lazy chunk. */
+async function connectToSupabase(config: SyncConfig): Promise<SyncConnection> {
+  const { createSupabaseSync } = await import('./platform/supabaseSync.ts');
+  return createSupabaseSync(config);
+}
 
 /** Home's targets, plus restore/merge (opened from Backup) and licences (from Settings). */
 type Screen = 'home' | HomeTarget | 'restore' | 'merge' | 'licenses';
@@ -50,7 +60,13 @@ interface AppProps {
   readonly watchUpdates?: (onUpdate: () => void) => () => void;
   /** Loads the page again, into the new version. */
   readonly reload?: () => void;
+  /** Cloud sync settings; from the build's VITE_SUPABASE_* variables by default (none: no sync). */
+  readonly syncConfig?: SyncConfig | undefined;
+  /** Opens the sync connection; Supabase by default. */
+  readonly connectSync?: (config: SyncConfig) => Promise<SyncConnection>;
 }
+
+const BUILD_SYNC_CONFIG = readSyncConfig();
 
 const reloadPage = () => {
   window.location.reload();
@@ -82,6 +98,8 @@ export function App({
   loadLicenses,
   watchUpdates = watchForAppUpdates,
   reload = reloadPage,
+  syncConfig = BUILD_SYNC_CONFIG,
+  connectSync = connectToSupabase,
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
@@ -92,6 +110,19 @@ export function App({
    */
   const [saveBarrier] = useState(createSaveBarrier);
   const [ready, setReady] = useState(false);
+  /** One connection per app (one auth client), opened when the Sync screen first needs it. */
+  const syncConnection = useRef<Promise<SyncConnection>>(undefined);
+  const connect = useCallback(() => {
+    if (!syncConfig) return Promise.reject(new Error('Sync is not configured'));
+    if (syncConnection.current) return syncConnection.current;
+    const opening = connectSync(syncConfig);
+    syncConnection.current = opening;
+    // A failed open (e.g. offline before the chunk was cached) is tried again next time.
+    opening.catch(() => {
+      syncConnection.current = undefined;
+    });
+    return opening;
+  }, [syncConfig, connectSync]);
   /** A new version took over: this page runs old code whose lazy chunks may be gone. */
   const [updateReady, setUpdateReady] = useState(false);
   const goHome = () => {
@@ -142,7 +173,13 @@ export function App({
     return (
       <main className={`${SCREEN} max-w-md`}>
         <SaveGate key="home" barrier={saveBarrier}>
-          <HomeScreen repos={repos} clock={clock} timeZone={timeZone} onNavigate={setScreen} />
+          <HomeScreen
+            repos={repos}
+            clock={clock}
+            timeZone={timeZone}
+            onNavigate={setScreen}
+            syncEnabled={syncConfig !== undefined}
+          />
         </SaveGate>
       </main>
     );
@@ -189,6 +226,14 @@ export function App({
                 timeZone={timeZone}
                 onClose={goHome}
                 share={share}
+              />
+            )}
+            {screen === 'sync' && (
+              <SyncScreen
+                backup={repos.backup}
+                connect={connect}
+                timeZone={timeZone}
+                onClose={goHome}
               />
             )}
             {screen === 'settings' && (

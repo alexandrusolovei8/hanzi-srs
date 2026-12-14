@@ -135,6 +135,41 @@ describe('App navigation', () => {
     expect(await home()).toBeInTheDocument();
   });
 
+  it('has no Sync button when the build has no sync settings', async () => {
+    renderApp(setupRepos());
+    await home();
+    expect(screen.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
+  });
+
+  it('opens Sync and returns home, connecting once per app', async () => {
+    const ctx = setupRepos();
+    const account = {
+      email: () => Promise.resolve('me@example.com'),
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    };
+    const remote = { pull: vi.fn(), push: vi.fn() };
+    const connectSync = vi.fn(() => Promise.resolve({ account, remote }));
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
+        connectSync={connectSync}
+      />,
+    );
+    const user = userEvent.setup();
+    for (let visit = 0; visit < 2; visit++) {
+      await user.click(await screen.findByRole('button', { name: 'Sync' }));
+      expect(await screen.findByText('me@example.com')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: '‹ Home' }));
+      expect(await home()).toBeInTheDocument();
+    }
+    expect(connectSync).toHaveBeenCalledTimes(1);
+  });
+
   it('opens Settings from home and returns home', async () => {
     // SPEC §5 Settings: "Settings screen, opened from home".
     const { user } = renderApp(setupRepos());

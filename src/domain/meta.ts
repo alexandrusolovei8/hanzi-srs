@@ -32,6 +32,8 @@ export interface MetaValues {
   readonly session: ReviewSession;
   /** When the user last exported a backup (epoch ms). */
   readonly lastExportAt: number;
+  /** When this device last finished a cloud sync (epoch ms). */
+  readonly lastSyncAt: number;
   readonly topic: TopicSelection;
   readonly preMerge: PreMergeSnapshot;
   /** Study settings as stored; read field by field with readStoredSettings (SPEC §5 "Settings"). */
@@ -59,6 +61,7 @@ export const META_GUARDS: { readonly [K in MetaKey]: (value: unknown) => value i
       validateDaySettings({ timeZone: v.timeZone, cutoffHour: v.cutoffHour }).ok,
     session: (v): v is ReviewSession => isRecord(v) && isTimestamp(v.startedAt),
     lastExportAt: isTimestamp,
+    lastSyncAt: isTimestamp,
     topic: (v): v is TopicSelection =>
       isRecord(v) && typeof v.deckId === 'string' && v.deckId !== '',
     settings: (v): v is Readonly<Record<string, unknown>> => isRecord(v),

@@ -339,6 +339,32 @@ depends only on the two data sets: it is **idempotent**, **commutative** and **a
   storage. It does not expire on its own. The snapshot lives in the app storage, so if iOS evicts it, it
   is gone too — the merged file and exported backups still exist outside the app.
 
+### Cloud sync
+
+Optional sync through Supabase, so the laptop, the desktop and the iPhone keep the same data without exporting files.
+It automates "Merge backup": the device stays the source of truth and works offline; the server only keeps a copy.
+
+- **Server:** one row per user in `sync_snapshots` (`user_id`, `version`, `data` = a backup object, `updated_at`),
+  created by `supabase/migrations/`. Row Level Security: a signed-in user reads, creates and replaces only their own
+  row; anonymous visitors get nothing; nobody deletes through the API.
+- **Round trip** (`features/sync/runSync.ts`): pull the row → merge it into the device data with `mergeBackup` (same
+  validation, rules, pre-merge snapshot and "Undo merge" as a file merge) → if merging the device data into the server
+  copy would change it, push the device data with `version + 1`, only if the row is still at the version pulled
+  (compare-and-swap; the first push inserts version 1). A lost race pulls and merges again (at most 3 rounds, then
+  "try again"). Because the merge is idempotent, commutative and associative, every device ends with the same data
+  whatever order they sync in. `lastSyncAt` (device-local `meta`) is set only after a complete round trip.
+- **Words that a merge would hide** (a more recent duplicate elsewhere): sync stops and lists them; the user syncs
+  again accepting them, as in the Merge preview.
+- **Account:** email + password (`signInWithPassword`), one account created by the owner in the Supabase dashboard;
+  public sign-ups disabled. Password sign-in instead of magic links because a link opens in Safari, whose storage is
+  separate from the Home Screen app. The session lives in the app's `localStorage`; "Sign out" is per device.
+- **Configuration:** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` at build time (CI: repository Actions
+  variables). Without them there is no Sync button and the app behaves as before. The secret / `service_role` key is
+  never used by the app.
+- **Not synced:** settings and other device-local `meta` (as with backups). Manual sync only for now ("Sync now").
+- **Size:** the whole data set travels on each push (simple and reuses the tested merge); fine for personal use.
+  Row-level incremental sync is a possible later step.
+
 ### Exam exercises
 
 Practice for the class exams, in the format of the mid-term (the composition is left out). A fixed bank written from
