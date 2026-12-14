@@ -22,6 +22,12 @@ import {
   type MergeSummary,
   type UndoInfo,
 } from '../backup/merge.ts';
+import {
+  mergeForSync,
+  type SyncMergeError,
+  type SyncMergeOptions,
+  type SyncMergeResult,
+} from '../backup/sync.ts';
 import type { HanziDb } from '../database.ts';
 import { createMetaRepository } from './meta.ts';
 
@@ -95,6 +101,28 @@ export function createBackupRepository(db: HanziDb, deps: EntityDeps) {
       const raw = parseBackupJson(text);
       if (!raw.ok) return raw;
       return mergeBackup(db, raw.value, deps, options);
+    },
+
+    /**
+     * Cloud sync step: merges the server copy (a backup object, or undefined when there is none)
+     * and returns the data to upload if the server lacks some of it (see mergeForSync).
+     */
+    syncMerge(
+      remote: unknown,
+      options: SyncMergeOptions = {},
+    ): Promise<Result<SyncMergeResult, SyncMergeError>> {
+      return mergeForSync(db, remote, deps, options);
+    },
+
+    /** Call once the server copy holds everything this device has. */
+    async markSynced(): Promise<number> {
+      const at = deps.clock.now();
+      await meta.set('lastSyncAt', at);
+      return at;
+    },
+
+    lastSyncAt(): Promise<number | undefined> {
+      return meta.get('lastSyncAt');
     },
 
     /** Present only while the pre-merge snapshot exists. */

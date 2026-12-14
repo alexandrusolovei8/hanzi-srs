@@ -290,6 +290,19 @@ merge union + conflict checks for undos, and an `undo` op in the merge property 
 
 Manual check on iPhone: pick several files in the Files app (Select) — unverified.
 
+## Cloud sync (Supabase)
+
+Plan decided 2026-12-14 (SPEC §5 "Cloud sync"): Supabase only (Postgres + auth + Row Level Security), hosting stays on
+GitHub Pages; the round trip reuses the tested merge.
+
+- [x] `sync_snapshots` table + RLS policies (`supabase/migrations/`)
+- [x] `mergeForSync` (merge the server copy, tell whether the server lacks anything) + `lastSyncAt`
+- [x] `runSync` round trip with compare-and-swap on `version` and retries
+- [x] Supabase adapter (email + password, pull/push) as a lazy chunk; Sync screen and home button when configured
+- [ ] Owner: create the Supabase project, run the migration, create the user, disable sign-ups, set the Actions variables
+- [ ] Manual check: laptop → desktop → iPhone round trip (export a backup on the iPhone first)
+- [ ] Later: sync automatically on opening the app and after a review session
+
 ## Real use
 
 - [ ] Use the installed app daily on iPhone; run the pending manual checks (M2, M4) and log what breaks or is missing
@@ -368,4 +381,4 @@ Mini: only the PR review action is planned; the other two items are stretch goal
 
 ## Later phases (post-MVP)
 
-TTS audio · tone drills · photo → words · cross-device sync (Dexie Cloud or small backend) · AI tutor agent · push notifications.
+TTS audio · tone drills · photo → words · AI tutor agent · push notifications.

@@ -5,13 +5,16 @@ import type { Repositories, ReviewOverview } from '../../db/repositories/index.t
 import { BackupShortcut } from '../backup/BackupShortcut.tsx';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
-export type HomeTarget = 'review' | 'practice' | 'exercises' | 'import' | 'backup' | 'settings';
+export type HomeTarget =
+  'review' | 'practice' | 'exercises' | 'import' | 'backup' | 'sync' | 'settings';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
   readonly clock: Clock;
   readonly timeZone: string;
   readonly onNavigate: (target: HomeTarget) => void;
+  /** Shows the Sync button (cloud sync is configured in this build). */
+  readonly syncEnabled?: boolean;
 }
 
 function dueText({ queue }: ReviewOverview): string {
@@ -39,7 +42,7 @@ interface HomeData {
  * are recomputed every time the screen is shown (it remounts on navigation) and when the app comes
  * back to the foreground (an installed PWA can stay open across the day cutoff).
  */
-export function HomeScreen({ repos, clock, timeZone, onNavigate }: Props) {
+export function HomeScreen({ repos, clock, timeZone, onNavigate, syncEnabled = false }: Props) {
   const topicId = useId();
   const [data, setData] = useState<HomeData>();
   const [failed, setFailed] = useState(false);
@@ -216,6 +219,17 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate }: Props) {
             onNavigate('backup');
           }}
         />
+        {syncEnabled && (
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('sync');
+            }}
+            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+          >
+            Sync
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

@@ -14,15 +14,20 @@ text and NOTICE of every package below that is in the web app) and the app shows
 
 `dependencies` in `package.json`, and their own dependencies (`npm ls --omit=dev --all`):
 
-| Package                                                      | Version | Licence      | Used for                                 |
-| ------------------------------------------------------------ | ------- | ------------ | ---------------------------------------- |
-| [dexie](https://github.com/dexie/Dexie.js)                   | 4.4.7   | Apache-2.0   | IndexedDB access (all local data)        |
-| [pinyin-pro](https://github.com/zh-lx/pinyin-pro)            | 3.29.5  | MIT          | Generating and checking pinyin on import |
-| [react](https://github.com/react/react)                      | 19.3.1  | MIT          | User interface                           |
-| [react-dom](https://github.com/react/react)                  | 19.3.1  | MIT          | User interface (browser renderer)        |
-| ↳ scheduler (dependency of react-dom)                        | 0.28.0  | MIT          | React internals                          |
-| [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) | 6.0.0   | MIT          | FSRS spaced-repetition scheduling        |
-| ↳ @open-spaced-repetition/srs-kit (dependency of ts-fsrs)    | 1.0.0   | BSD-3-Clause | ts-fsrs internals                        |
+| Package                                                                  | Version | Licence      | Used for                                            |
+| ------------------------------------------------------------------------ | ------- | ------------ | --------------------------------------------------- |
+| [dexie](https://github.com/dexie/Dexie.js)                               | 4.4.7   | Apache-2.0   | IndexedDB access (all local data)                   |
+| [pinyin-pro](https://github.com/zh-lx/pinyin-pro)                        | 3.29.5  | MIT          | Generating and checking pinyin on import            |
+| [react](https://github.com/react/react)                                  | 19.3.1  | MIT          | User interface                                      |
+| [react-dom](https://github.com/react/react)                              | 19.3.1  | MIT          | User interface (browser renderer)                   |
+| ↳ scheduler (dependency of react-dom)                                    | 0.28.0  | MIT          | React internals                                     |
+| [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs)             | 6.0.0   | MIT          | FSRS spaced-repetition scheduling                   |
+| [@supabase/supabase-js](https://github.com/supabase/supabase-js)         | 2.120.0 | MIT          | Cloud sync: sign-in and the sync table (lazy chunk) |
+| ↳ @supabase/auth-js, postgrest-js, realtime-js, storage-js, functions-js | 2.120.0 | MIT          | supabase-js internals                               |
+| ↳ @supabase/phoenix (dependency of realtime-js)                          | 0.4.5   | MIT          | supabase-js internals                               |
+| ↳ iceberg-js (dependency of storage-js)                                  | 0.8.1   | MIT          | supabase-js internals                               |
+| ↳ tslib (dependency of the @supabase packages)                           | 2.8.1   | 0BSD         | TypeScript runtime helpers                          |
+| ↳ @open-spaced-repetition/srs-kit (dependency of ts-fsrs)                | 1.0.0   | BSD-3-Clause | ts-fsrs internals                                   |
 
 ## Generated into the build
 
