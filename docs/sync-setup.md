@@ -27,15 +27,10 @@ In **Project Settings → API keys / Data API** copy:
 
 Never use the **secret** / `service_role` key in the app: it bypasses Row Level Security.
 
-In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**:
-
-| Name                       | Value               |
-| -------------------------- | ------------------- |
-| `SUPABASE_URL`             | the Project URL     |
-| `SUPABASE_PUBLISHABLE_KEY` | the publishable key |
-
-The next deploy shows a **Sync** button on the home screen. For local development put the same values in
-`.env.local` (git-ignored) as `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
+Put them in [`.env.production`](../.env.production) (committed; the build reads it) as
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Both are public by design: they end up in the app
+bundle anyway, and Row Level Security decides what each user can read. The next deploy shows a **Sync** button on
+the home screen. For local development the same lines can go in `.env.local` (git-ignored).
 
 ## 4. First sync
 

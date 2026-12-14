@@ -69,6 +69,8 @@ web_modules/
 .env
 .env.*
 !.env.example
+# Public sync settings of the deployed app (not secrets): see docs/sync-setup.md
+!.env.production
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

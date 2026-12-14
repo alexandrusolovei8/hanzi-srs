@@ -1,5 +1,5 @@
-// Cloud sync settings, baked in at build time from the VITE_SUPABASE_* variables (CI takes them
-// from the repository's Actions variables). Both are public by design: the publishable key only
+// Cloud sync settings, baked in at build time from the VITE_SUPABASE_* variables (the committed
+// .env.production for the deployed app). Both are public by design: the publishable key only
 // lets a browser talk to the project, and Row Level Security decides what each user may read.
 // Without them the app has no sync and works exactly as before.
 

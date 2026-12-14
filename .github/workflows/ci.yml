@@ -31,12 +31,8 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run test:coverage
-      # Cloud sync settings (public by design: the publishable key + Row Level Security). Set them
-      # under Settings → Secrets and variables → Actions → Variables; empty = a build without sync.
+      # Cloud sync settings come from .env.production (public values, see docs/sync-setup.md).
       - run: npm run build
-        env:
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

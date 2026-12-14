@@ -358,9 +358,7 @@ It automates "Merge backup": the device stays the source of truth and works offl
 - **Account:** email + password (`signInWithPassword`), one account created by the owner in the Supabase dashboard;
   public sign-ups disabled. Password sign-in instead of magic links because a link opens in Safari, whose storage is
   separate from the Home Screen app. The session lives in the app's `localStorage`; "Sign out" is per device.
-- **Configuration:** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` at build time (CI: repository Actions
-  variables). Without them there is no Sync button and the app behaves as before. The secret / `service_role` key is
-  never used by the app.
+- **Configuration:** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` at build time, from the committed `.env.production` (public values: they ship in the bundle anyway). Without them there is no Sync button and the app behaves as before. The secret / `service_role` key is never used by the app.
 - **Not synced:** settings and other device-local `meta` (as with backups). Manual sync only for now ("Sync now").
 - **Size:** the whole data set travels on each push (simple and reuses the tested merge); fine for personal use.
   Row-level incremental sync is a possible later step.
