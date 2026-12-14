@@ -23,8 +23,9 @@ const OUTCOME_MESSAGES: Record<Exclude<ShareOutcome, 'needs-tap'>, string> = {
 };
 
 /**
- * Export button + "Last backup" reminder (iOS can evict PWA storage, so this stays on the home
- * screen) + the ways to the restore (replace) and merge (combine) screens.
+ * Body of the backup screen: export button + "Last backup" reminder (iOS can evict PWA storage;
+ * home keeps a short version of the reminder on its "Backup" button) + the ways to the restore
+ * (replace) and merge (combine) screens.
  */
 export function BackupPanel({
   backup,
@@ -100,15 +101,7 @@ export function BackupPanel({
   const status = lastExportAt && backupStatus(lastExportAt.value, clock.now());
 
   return (
-    <section
-      aria-labelledby="backup-title"
-      className={`flex w-full flex-col gap-3 rounded-xl border-2 p-4 text-left ${
-        status?.overdue ? 'border-amber-600' : 'border-neutral-300 dark:border-neutral-700'
-      }`}
-    >
-      <h2 id="backup-title" className="text-lg font-semibold">
-        Backup
-      </h2>
+    <div className="flex w-full flex-col gap-3 text-left">
       {readFailed && !status && (
         <div role="alert" className="flex flex-wrap items-center gap-2">
           <p>Last backup: could not be read.</p>
@@ -184,6 +177,6 @@ export function BackupPanel({
       <p className="text-sm text-neutral-600 dark:text-neutral-300">
         To sync two devices, merge in both directions: export on each one and merge it on the other.
       </p>
-    </section>
+    </div>
   );
 }

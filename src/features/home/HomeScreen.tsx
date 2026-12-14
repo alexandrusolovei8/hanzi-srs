@@ -2,18 +2,16 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
-import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
+import { BackupShortcut } from '../backup/BackupShortcut.tsx';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
-export type HomeTarget =
-  'review' | 'practice' | 'exercises' | 'import' | 'restore' | 'merge' | 'settings';
+export type HomeTarget = 'review' | 'practice' | 'exercises' | 'import' | 'backup' | 'settings';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
   readonly clock: Clock;
   readonly timeZone: string;
   readonly onNavigate: (target: HomeTarget) => void;
-  readonly share?: ShareFile | undefined;
 }
 
 function dueText({ queue }: ReviewOverview): string {
@@ -36,12 +34,12 @@ interface HomeData {
 }
 
 /**
- * Start screen: the topic (one deck or all), what is due, the way into review and import, and
- * the backup panel. The due counts
+ * Start screen: the topic (one deck or all), what is due, the ways into review, practice, import,
+ * backup and settings. The due counts
  * are recomputed every time the screen is shown (it remounts on navigation) and when the app comes
  * back to the foreground (an installed PWA can stay open across the day cutoff).
  */
-export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props) {
+export function HomeScreen({ repos, clock, timeZone, onNavigate }: Props) {
   const topicId = useId();
   const [data, setData] = useState<HomeData>();
   const [failed, setFailed] = useState(false);
@@ -211,17 +209,12 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
         >
           Import words
         </button>
-        <BackupPanel
+        <BackupShortcut
           backup={repos.backup}
           clock={clock}
-          timeZone={timeZone}
-          onRestore={() => {
-            onNavigate('restore');
+          onOpen={() => {
+            onNavigate('backup');
           }}
-          onMerge={() => {
-            onNavigate('merge');
-          }}
-          share={share}
         />
         <button
           type="button"

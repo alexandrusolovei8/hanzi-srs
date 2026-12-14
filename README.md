@@ -113,7 +113,8 @@ milestones and decisions: [`ROADMAP.md`](ROADMAP.md).
 service worker precaches the app shell. _Gains:_ zero running cost, no accounts, privacy, and the app shell
 loads without a connection. _Costs:_ the browser owns the data — iOS can evict it, and an installed Home Screen app
 has storage separate from Safari — so backups are the user's responsibility. The app keeps the
-export button and a "Last backup" reminder on the home screen and asks for persistent storage
+a "Last backup" reminder on the home screen's **Backup** button (which opens export, restore
+and merge) and asks for persistent storage
 (best effort).
 
 **A sync-ready data model.** Every entity has a UUID, `createdAt`, `updatedAt` and a soft-delete

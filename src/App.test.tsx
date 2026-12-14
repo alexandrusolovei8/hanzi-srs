@@ -57,7 +57,7 @@ describe('App startup', () => {
     const { persistStorage } = renderApp(setupRepos());
     expect(await home()).toBeInTheDocument();
     expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
-    expect(screen.getByText('never')).toBeInTheDocument(); // last backup
+    expect(await screen.findByText('Last backup: never')).toBeInTheDocument();
     expect(persistStorage).toHaveBeenCalledOnce();
   });
 
@@ -97,6 +97,7 @@ describe('App navigation', () => {
 
   it('opens the restore screen and returns home', async () => {
     const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: /^Backup/u }));
     await user.click(await screen.findByRole('button', { name: 'Restore backup…' }));
     expect(await screen.findByRole('heading', { name: 'Restore backup' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '‹ Home' }));
@@ -105,6 +106,7 @@ describe('App navigation', () => {
 
   it('opens the merge screen and returns home', async () => {
     const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: /^Backup/u }));
     await user.click(await screen.findByRole('button', { name: 'Merge backup…' }));
     expect(await screen.findByRole('heading', { name: 'Merge backup' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '‹ Home' }));
@@ -318,13 +320,17 @@ describe('App review flow', () => {
     });
   });
 
-  it('records a backup export from the home screen', async () => {
+  it('records a backup export from the backup screen and shows it on home', async () => {
     const ctx = setupRepos();
     const { user } = renderApp(ctx);
-    await user.click(await screen.findByRole('button', { name: 'Export backup' }));
+    await user.click(await screen.findByRole('button', { name: /^Backup/u }));
+    expect(await screen.findByRole('heading', { name: 'Backup' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Export backup' }));
     expect(await screen.findByText('Backup saved.')).toBeInTheDocument();
     expect(screen.getByText('today')).toBeInTheDocument();
     expect(await ctx.repos.backup.lastExportAt()).toBe(ctx.deps.clock.now());
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await screen.findByText('Last backup: today')).toBeInTheDocument();
   });
 });
 
