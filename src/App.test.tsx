@@ -26,9 +26,13 @@ async function importWords(repos: Repositories, ...hanzi: string[]) {
 
 function renderApp(ctx: ReturnType<typeof setupRepos>) {
   const persistStorage = vi.fn(() => Promise.resolve(true));
+  const prefetchStrokes = vi.fn<(characters: readonly string[]) => Promise<void>>(() =>
+    Promise.resolve(),
+  );
   render(
     <App
       repos={ctx.repos}
+      prefetchStrokes={prefetchStrokes}
       clock={ctx.deps.clock}
       timeZone="UTC"
       persistStorage={persistStorage}
@@ -37,7 +41,7 @@ function renderApp(ctx: ReturnType<typeof setupRepos>) {
       loadLicenses={() => Promise.resolve('dexie 4.4.7 · License: Apache-2.0')}
     />,
   );
-  return { persistStorage, user: userEvent.setup() };
+  return { persistStorage, prefetchStrokes, user: userEvent.setup() };
 }
 
 const home = () => screen.findByRole('heading', { level: 1, name: 'Hanzi SRS' });
@@ -59,6 +63,17 @@ describe('App startup', () => {
     expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
     expect(await screen.findByText('Last backup: never')).toBeInTheDocument();
     expect(persistStorage).toHaveBeenCalledOnce();
+  });
+
+  it('warms the stroke-data cache with the characters of the words', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好', '好');
+    const { prefetchStrokes } = renderApp(ctx);
+    await home();
+    await waitFor(() => {
+      expect(prefetchStrokes).toHaveBeenCalledTimes(1);
+    });
+    expect([...(prefetchStrokes.mock.calls[0]?.[0] ?? [])].sort()).toEqual(['你', '好'].sort());
   });
 
   it('creates the missing cards before computing what is due', async () => {
@@ -156,6 +171,7 @@ describe('App navigation', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
         connectSync={connectSync}
       />,
@@ -194,6 +210,7 @@ describe('App navigation', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         reviewTimings={{ tapGuardMs: 0 }}
         syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
         connectSync={() => Promise.resolve({ account, remote: { pull, push } })}
@@ -225,6 +242,7 @@ describe('App navigation', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
         connectSync={() =>
           Promise.resolve({
@@ -243,7 +261,7 @@ describe('App navigation', () => {
       />,
     );
     const button = await screen.findByRole('button', { name: /^Sync,? *Needs attention$/ });
-    expect(button).toHaveClass('border-amber-600');
+    expect(button).toHaveClass('text-ochre');
   });
 
   it('shows no sync status when this device is not signed in', async () => {
@@ -256,6 +274,7 @@ describe('App navigation', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
         connectSync={() =>
           Promise.resolve({
@@ -341,7 +360,7 @@ describe('App review flow', () => {
     await importWords(ctx.repos, '你好', '谢谢');
     const { user } = renderApp(ctx);
     expect(await screen.findByText('2 cards due')).toBeInTheDocument();
-    expect(screen.getByText('2 new · 0 learning · 0 to review')).toBeInTheDocument();
+    expect(screen.getByText('2 new, 0 learning, 0 to review')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Start review' }));
     await rate(user, 'Easy');
@@ -448,6 +467,7 @@ describe('App review flow', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         schedulerFactory={schedulerFactory}
         reviewTimings={{ tapGuardMs: 0 }}
       />,
@@ -486,6 +506,7 @@ describe('App — undo window (SPEC §5 "Review session")', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         reviewTimings={{ tapGuardMs: 0, undoWindowMs: 60 * 60_000 }}
       />,
     );
@@ -518,6 +539,7 @@ describe('App — undo window (SPEC §5 "Review session")', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         reviewTimings={{ tapGuardMs: 0, undoWindowMs: 60 * 60_000 }}
       />,
     );
@@ -549,6 +571,7 @@ describe('App — undo window (SPEC §5 "Review session")', () => {
           clock={ctx.deps.clock}
           timeZone="UTC"
           persistStorage={() => Promise.resolve(true)}
+          prefetchStrokes={() => Promise.resolve()}
         />,
       );
       const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
@@ -585,6 +608,7 @@ describe('App — new version (service worker update)', () => {
         clock={ctx.deps.clock}
         timeZone="UTC"
         persistStorage={() => Promise.resolve(true)}
+        prefetchStrokes={() => Promise.resolve()}
         reviewTimings={{ tapGuardMs: 0 }}
         watchUpdates={watchUpdates}
         reload={reload}

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { thirdPartyLicenses } from './scripts/licenses/plugin.ts';
+import { strokeData, STROKE_DATA_DIR } from './scripts/strokeData/plugin.ts';
 
 const THEME_COLOR = '#b91c1c';
 
@@ -14,6 +15,8 @@ export default defineConfig({
     tailwindcss(),
     // THIRD_PARTY_LICENSES.txt: the minifier strips licence comments, the file carries them.
     thirdPartyLicenses(),
+    // Hanzi Writer stroke data, self-hosted under data/strokes/ (one JSON file per character).
+    strokeData(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer',
@@ -24,7 +27,7 @@ export default defineConfig({
         description: 'Chinese vocabulary with spaced repetition and writing practice.',
         lang: 'en',
         theme_color: THEME_COLOR,
-        background_color: '#ffffff',
+        background_color: '#f2f7f1',
         display: 'standalone',
         orientation: 'portrait',
         // start_url and scope default to Vite's `base` (/hanzi-srs/).
@@ -41,10 +44,12 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // App shell precache. Dictionary shards and stroke data will be runtime-cached later (M3/M5).
-        // csv: import templates must download offline too; txt: THIRD_PARTY_LICENSES.txt for the
-        // licences screen.
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,csv,txt}'],
+        // App shell precache. Stroke data (data/strokes/*.json, ~9,500 files) is not precached: each
+        // file is cached on first use (runtimeCaching below; the app also warms the cache with the
+        // characters of the user's words, src/platform/strokeData.ts).
+        // csv: import templates must download offline too; woff2: the bundled typeface; txt:
+        // THIRD_PARTY_LICENSES.txt for the licences screen.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,csv,txt,woff2}'],
         cleanupOutdatedCaches: true,
         // Activate a new version as soon as it is installed. registerType 'autoUpdate' only sets
         // these with injectRegister 'auto'; with 'script-defer' they stay off and the new worker
@@ -53,6 +58,19 @@ export default defineConfig({
         // version from the home screen (src/platform/updates.ts, App.tsx).
         skipWaiting: true,
         clientsClaim: true,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes(`/${STROKE_DATA_DIR}`),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'stroke-data',
+              // A file never changes for a given hanzi-writer-data version; the cap only bounds
+              // storage (a few KB per character).
+              expiration: { maxEntries: 6000 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
       },
     }),
   ],

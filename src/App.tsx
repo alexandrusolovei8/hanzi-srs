@@ -14,6 +14,7 @@ import { describeAutoSyncStatus } from './features/sync/messages.ts';
 import { createSaveBarrier } from './features/review/saveBarrier.ts';
 import { SaveGate } from './features/review/SaveGate.tsx';
 import { requestPersistentStorage } from './platform/storage.ts';
+import { prefetchStrokeData } from './platform/strokeData.ts';
 import type { SyncConnection } from './platform/supabaseSync.ts';
 import { readSyncConfig, type SyncConfig } from './platform/syncConfig.ts';
 import { systemClock, systemTimeZone } from './platform/system.ts';
@@ -70,6 +71,8 @@ interface AppProps {
   readonly syncConfig?: SyncConfig | undefined;
   /** Opens the sync connection; Supabase by default. */
   readonly connectSync?: (config: SyncConfig) => Promise<SyncConnection>;
+  /** Warms the stroke-data cache at startup; the self-hosted files by default. */
+  readonly prefetchStrokes?: (characters: readonly string[]) => Promise<void>;
 }
 
 const BUILD_SYNC_CONFIG = readSyncConfig();
@@ -96,15 +99,27 @@ const reloadPage = () => {
 /**
  * Startup work before the home screen computes what is due: create cards for words that have
  * none (idempotent; covers data from before M4 and any interrupted import) and ask for persistent
- * storage (best effort, not awaited).
+ * storage (best effort, not awaited). Then, not awaited either: request the stroke data of every
+ * character of the user's words, so the service worker caches it and the stroke-order hint works
+ * offline (already cached files cost no network).
  */
-async function startUp(repos: Repositories, persistStorage: () => Promise<boolean>) {
+async function startUp(
+  repos: Repositories,
+  persistStorage: () => Promise<boolean>,
+  prefetchStrokes: (characters: readonly string[]) => Promise<void>,
+) {
   void persistStorage();
   try {
     await repos.cards.generateMissing();
   } catch {
     // The queue still works with the cards that exist; the next start tries again.
   }
+  void repos.characters
+    .list()
+    .then((characters) => prefetchStrokes(characters.map((c) => c.hanzi)))
+    .catch(() => {
+      // Best effort: the hint loads (and caches) a character when it is opened.
+    });
 }
 
 export function App({
@@ -121,6 +136,7 @@ export function App({
   reload = reloadPage,
   syncConfig = BUILD_SYNC_CONFIG,
   connectSync = connectToSupabase,
+  prefetchStrokes = prefetchStrokeData,
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
@@ -147,13 +163,13 @@ export function App({
 
   useEffect(() => {
     let active = true;
-    void startUp(repos, persistStorage).then(() => {
+    void startUp(repos, persistStorage, prefetchStrokes).then(() => {
       if (active) setReady(true);
     });
     return () => {
       active = false;
     };
-  }, [repos, persistStorage]);
+  }, [repos, persistStorage, prefetchStrokes]);
 
   useEffect(
     () =>
