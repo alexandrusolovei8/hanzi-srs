@@ -15,6 +15,8 @@ interface Props {
   readonly onNavigate: (target: HomeTarget) => void;
   /** Shows the Sync button (cloud sync is configured in this build). */
   readonly syncEnabled?: boolean;
+  /** Automatic sync status under the Sync button (e.g. "Synced 17:05"); empty for none. */
+  readonly syncStatus?: string;
 }
 
 function dueText({ queue }: ReviewOverview): string {
@@ -42,7 +44,14 @@ interface HomeData {
  * are recomputed every time the screen is shown (it remounts on navigation) and when the app comes
  * back to the foreground (an installed PWA can stay open across the day cutoff).
  */
-export function HomeScreen({ repos, clock, timeZone, onNavigate, syncEnabled = false }: Props) {
+export function HomeScreen({
+  repos,
+  clock,
+  timeZone,
+  onNavigate,
+  syncEnabled = false,
+  syncStatus = '',
+}: Props) {
   const topicId = useId();
   const [data, setData] = useState<HomeData>();
   const [failed, setFailed] = useState(false);
@@ -229,6 +238,14 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, syncEnabled = f
           >
             Sync
           </button>
+        )}
+        {syncEnabled && (
+          <p
+            role="status"
+            className="-mt-2 min-h-5 text-center text-sm text-neutral-600 dark:text-neutral-300"
+          >
+            {syncStatus}
+          </p>
         )}
         <button
           type="button"

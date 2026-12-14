@@ -1,10 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { Clock } from './domain/clock.ts';
 import type { Random } from './domain/practice.ts';
 import type { SchedulerFactory } from './domain/scheduler.ts';
 import type { Repositories } from './db/repositories/index.ts';
 import type { ShareFile } from './features/backup/BackupPanel.tsx';
 import { HomeScreen, type HomeTarget } from './features/home/HomeScreen.tsx';
+import {
+  createAutoSync,
+  type AutoSyncReason,
+  type AutoSyncStatus,
+} from './features/sync/autoSync.ts';
+import { describeAutoSyncStatus } from './features/sync/messages.ts';
 import { createSaveBarrier } from './features/review/saveBarrier.ts';
 import { SaveGate } from './features/review/SaveGate.tsx';
 import { requestPersistentStorage } from './platform/storage.ts';
@@ -68,6 +74,21 @@ interface AppProps {
 
 const BUILD_SYNC_CONFIG = readSyncConfig();
 
+/** Opens the connection on first use and reuses it; a failed open is tried again next time. */
+function cachedConnection(open: () => Promise<SyncConnection>): () => Promise<SyncConnection> {
+  let opening: Promise<SyncConnection> | undefined;
+  return () => {
+    if (!opening) {
+      const attempt = open();
+      opening = attempt;
+      attempt.catch(() => {
+        if (opening === attempt) opening = undefined;
+      });
+    }
+    return opening;
+  };
+}
+
 const reloadPage = () => {
   window.location.reload();
 };
@@ -110,19 +131,14 @@ export function App({
    */
   const [saveBarrier] = useState(createSaveBarrier);
   const [ready, setReady] = useState(false);
-  /** One connection per app (one auth client), opened when the Sync screen first needs it. */
-  const syncConnection = useRef<Promise<SyncConnection>>(undefined);
-  const connect = useCallback(() => {
-    if (!syncConfig) return Promise.reject(new Error('Sync is not configured'));
-    if (syncConnection.current) return syncConnection.current;
-    const opening = connectSync(syncConfig);
-    syncConnection.current = opening;
-    // A failed open (e.g. offline before the chunk was cached) is tried again next time.
-    opening.catch(() => {
-      syncConnection.current = undefined;
-    });
-    return opening;
-  }, [syncConfig, connectSync]);
+  /** One connection per app (one auth client), opened when sync first needs it. */
+  const connect = useMemo(
+    () =>
+      syncConfig
+        ? cachedConnection(() => connectSync(syncConfig))
+        : () => Promise.reject(new Error('Sync is not configured')),
+    [syncConfig, connectSync],
+  );
   /** A new version took over: this page runs old code whose lazy chunks may be gone. */
   const [updateReady, setUpdateReady] = useState(false);
   const goHome = () => {
@@ -161,6 +177,60 @@ export function App({
     };
   }, [updateReady, screen, saveBarrier, reload]);
 
+  // Automatic sync (SPEC §5 "Cloud sync"): on start, back from the background, after a review and
+  // after the Sync screen. Runs on the home screen only, once the last rating is saved, so it never
+  // replaces data under a review, an import or a restore.
+  const autoSync = useMemo(
+    () => (syncConfig ? createAutoSync({ local: repos.backup, connect, clock }) : undefined),
+    [syncConfig, repos, connect, clock],
+  );
+  const [syncStatus, setSyncStatus] = useState<AutoSyncStatus>({ kind: 'idle' });
+  const [syncRequest, setSyncRequest] = useState<{ readonly reason: AutoSyncReason } | undefined>({
+    reason: 'start',
+  });
+  /** Bumped when a sync changed the data on the home screen, so home reloads it. */
+  const [homeVersion, setHomeVersion] = useState(0);
+  const previousScreen = useRef<Screen>(screen);
+
+  useEffect(() => {
+    const from = previousScreen.current;
+    previousScreen.current = screen;
+    if (!autoSync || screen !== 'home' || from === 'home') return;
+    if (from === 'review' || from === 'sync') setSyncRequest({ reason: 'review-done' });
+  }, [autoSync, screen]);
+
+  useEffect(() => {
+    if (!autoSync) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setSyncRequest({ reason: 'foreground' });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [autoSync]);
+
+  useEffect(() => {
+    if (!autoSync || !ready || screen !== 'home' || !syncRequest) return;
+    let active = true;
+    void saveBarrier.settled().then((outcome) => {
+      if (!active || outcome === 'failed') return;
+      setSyncRequest(undefined);
+      void autoSync
+        .run(syncRequest.reason, () => {
+          setSyncStatus({ kind: 'syncing' });
+        })
+        .then((status) => {
+          if (!status) return;
+          setSyncStatus(status);
+          if (status.kind === 'synced' && status.changed) setHomeVersion((v) => v + 1);
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [autoSync, ready, screen, syncRequest, saveBarrier]);
+
   if (!ready) {
     return (
       <main className={`${SCREEN} max-w-md items-center justify-center`}>
@@ -174,11 +244,13 @@ export function App({
       <main className={`${SCREEN} max-w-md`}>
         <SaveGate key="home" barrier={saveBarrier}>
           <HomeScreen
+            key={homeVersion}
             repos={repos}
             clock={clock}
             timeZone={timeZone}
             onNavigate={setScreen}
             syncEnabled={syncConfig !== undefined}
+            syncStatus={describeAutoSyncStatus(syncStatus, timeZone)}
           />
         </SaveGate>
       </main>

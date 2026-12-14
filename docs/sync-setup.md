@@ -36,8 +36,8 @@ the home screen. For local development the same lines can go in `.env.local` (gi
 
 1. On the device with the most data (the iPhone), **export a backup first** (Backup → Export).
 2. Open **Sync**, sign in, **Sync now**: this uploads the device data.
-3. On every other device: sign in, **Sync now**. From then on, tap **Sync now** when you start and when you finish
-   studying on a device.
+3. On every other device: sign in, **Sync now**. From then on the app syncs by itself when it opens, when you come
+   back to it and after each review; the line under the **Sync** button on home says when it last synced.
 
 Never delete the Home Screen app to "start fresh": its data lives only in that app until it has been synced or
 exported.
