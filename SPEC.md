@@ -248,10 +248,11 @@ Pipeline: `parse → enrich → preview → commitImport` (dedupe, one transacti
 - **Import replaces all local data** in a single transaction (all-or-nothing: on any failure the previous data stays intact). The UI must confirm before importing.
 - **Merge** combines a backup with the device data instead of replacing it (see "Merge" below).
 - `Character` rows are not exported; they are derived from Words and rebuilt after import.
-- **Export** (home screen): file `hanzi-srs-backup-YYYY-MM-DD.json` sent to the share sheet (`navigator.share` when `canShare`
+- **Export** (Backup screen, opened from the compact **Backup** button on home): file `hanzi-srs-backup-YYYY-MM-DD.json` sent to the share sheet (`navigator.share` when `canShare`
   accepts files) or downloaded otherwise. `lastExportAt` is stored in the device-local `meta` table only when the file left the
-  app (not on a cancelled share). Home shows "Last backup: N days ago" and warns after 7 days or if there was none.
-- **Restore** (screen behind the backup panel): file read with a 50 MB limit and strict UTF-8 → same migrate + validate as
+  app (not on a cancelled share). The home button and the Backup screen show "Last backup: N days ago"; both warn
+  (amber) after 7 days or if there was none.
+- **Restore** (opened from the Backup screen): file read with a 50 MB limit and strict UTF-8 → same migrate + validate as
   import → preview of the backup and of the data it deletes → explicit checkbox → one-transaction import. Dates on the
   screen (the backup's creation time) use the app's time zone, like the Merge screen.
 

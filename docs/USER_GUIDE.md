@@ -186,10 +186,11 @@ same values on both.
 
 ### Export a backup
 
-The **Backup** box on the home screen shows **Last backup: never / today / N days ago**. After 7
-days (or if you never made one) the box turns orange with a reminder.
+The **Backup** button on the home screen shows **Last backup: never / today / N days ago**. After 7
+days (or if you never made one) the button turns orange with a ⚠ reminder. Tap it to open the
+**Backup** screen, where you export, restore and merge backups.
 
-1. Tap **Export backup**.
+1. On the Backup screen, tap **Export backup**.
 2. The app creates a file named like `hanzi-srs-backup-2026-12-01.json` and offers to share or save
    it. Save it somewhere outside the app — a cloud drive, your computer, an email to yourself.
 3. If the app shows **Save backup file**, tap it to choose where to keep the file.

@@ -17,6 +17,7 @@ import { getRepositories } from './services.ts';
 const ImportScreen = lazy(() => import('./features/import/ImportScreen.tsx'));
 const ReviewScreen = lazy(() => import('./features/review/ReviewScreen.tsx'));
 const RestoreScreen = lazy(() => import('./features/backup/RestoreScreen.tsx'));
+const BackupScreen = lazy(() => import('./features/backup/BackupScreen.tsx'));
 const MergeScreen = lazy(() => import('./features/backup/MergeScreen.tsx'));
 const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
 const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen.tsx'));
@@ -24,8 +25,8 @@ const LicensesScreen = lazy(() => import('./features/licenses/LicensesScreen.tsx
 // Carries pinyin-pro (shared chunk with the importer) for the pinyin above the exercises.
 const ExercisesScreen = lazy(() => import('./features/exercises/ExercisesScreen.tsx'));
 
-/** Home's targets, plus the licences screen (opened from Settings). */
-type Screen = 'home' | HomeTarget | 'licenses';
+/** Home's targets, plus restore/merge (opened from Backup) and licences (from Settings). */
+type Screen = 'home' | HomeTarget | 'restore' | 'merge' | 'licenses';
 
 // Full height minus the safe-area padding on <body> (index.css), so the bottom buttons stay in
 // thumb reach without scrolling on iPhone. box-sizing is border-box, so p-4 is included.
@@ -141,13 +142,7 @@ export function App({
     return (
       <main className={`${SCREEN} max-w-md`}>
         <SaveGate key="home" barrier={saveBarrier}>
-          <HomeScreen
-            repos={repos}
-            clock={clock}
-            timeZone={timeZone}
-            onNavigate={setScreen}
-            share={share}
-          />
+          <HomeScreen repos={repos} clock={clock} timeZone={timeZone} onNavigate={setScreen} />
         </SaveGate>
       </main>
     );
@@ -170,6 +165,21 @@ export function App({
         ) : (
           <SaveGate key={screen} barrier={saveBarrier}>
             {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
+            {screen === 'backup' && (
+              <BackupScreen
+                backup={repos.backup}
+                clock={clock}
+                timeZone={timeZone}
+                onClose={goHome}
+                onRestore={() => {
+                  setScreen('restore');
+                }}
+                onMerge={() => {
+                  setScreen('merge');
+                }}
+                share={share}
+              />
+            )}
             {screen === 'restore' && (
               <RestoreScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} />
             )}
