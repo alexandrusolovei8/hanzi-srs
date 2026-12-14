@@ -63,7 +63,7 @@ export function formatSyncTime(at: number, timeZone: string): string {
   }).format(at);
 }
 
-/** The short sync status under the home screen's Sync button; empty when there is none. */
+/** The short sync status in the home screen's Sync button; empty when there is none. */
 export function describeAutoSyncStatus(status: AutoSyncStatus, timeZone: string): string {
   switch (status.kind) {
     case 'idle':
@@ -73,8 +73,8 @@ export function describeAutoSyncStatus(status: AutoSyncStatus, timeZone: string)
     case 'synced':
       return `Synced ${new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(status.at)}`;
     case 'offline':
-      return 'Offline: will sync later';
+      return 'Offline';
     case 'attention':
-      return 'Sync needs attention: open Sync';
+      return 'Needs attention';
   }
 }

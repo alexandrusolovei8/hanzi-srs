@@ -132,6 +132,6 @@ describe('describeAutoSyncStatus', () => {
       'Synced 17:05',
     );
     expect(describeAutoSyncStatus({ kind: 'offline' }, 'UTC')).toMatch(/Offline/);
-    expect(describeAutoSyncStatus({ kind: 'attention' }, 'UTC')).toMatch(/open Sync/);
+    expect(describeAutoSyncStatus({ kind: 'attention' }, 'UTC')).toBe('Needs attention');
   });
 });

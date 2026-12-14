@@ -251,6 +251,7 @@ export function App({
             onNavigate={setScreen}
             syncEnabled={syncConfig !== undefined}
             syncStatus={describeAutoSyncStatus(syncStatus, timeZone)}
+            syncAttention={syncStatus.kind === 'attention'}
           />
         </SaveGate>
       </main>

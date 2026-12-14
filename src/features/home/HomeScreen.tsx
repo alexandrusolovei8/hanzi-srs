@@ -15,8 +15,10 @@ interface Props {
   readonly onNavigate: (target: HomeTarget) => void;
   /** Shows the Sync button (cloud sync is configured in this build). */
   readonly syncEnabled?: boolean;
-  /** Automatic sync status under the Sync button (e.g. "Synced 17:05"); empty for none. */
+  /** Automatic sync status shown in the Sync button (e.g. "Synced 17:05"); empty for none. */
   readonly syncStatus?: string;
+  /** The status needs the user (amber, like an overdue backup). */
+  readonly syncAttention?: boolean;
 }
 
 function dueText({ queue }: ReviewOverview): string {
@@ -51,6 +53,7 @@ export function HomeScreen({
   onNavigate,
   syncEnabled = false,
   syncStatus = '',
+  syncAttention = false,
 }: Props) {
   const topicId = useId();
   const [data, setData] = useState<HomeData>();
@@ -234,18 +237,20 @@ export function HomeScreen({
             onClick={() => {
               onNavigate('sync');
             }}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+            className={`flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-lg border px-3 py-1 text-left ${
+              syncAttention
+                ? 'border-2 border-amber-600 text-amber-800 dark:text-amber-300'
+                : 'border-neutral-500'
+            }`}
           >
-            Sync
+            <span className="font-medium">Sync</span>
+            {/* Screen readers read the whole button as one name: "Sync, Synced 17:05". */}
+            <span aria-live="polite" className="text-sm">
+              {syncStatus !== '' && <span className="sr-only">, </span>}
+              {syncAttention && <span aria-hidden="true">⚠ </span>}
+              {syncStatus}
+            </span>
           </button>
-        )}
-        {syncEnabled && (
-          <p
-            role="status"
-            className="-mt-2 min-h-5 text-center text-sm text-neutral-600 dark:text-neutral-300"
-          >
-            {syncStatus}
-          </p>
         )}
         <button
           type="button"
