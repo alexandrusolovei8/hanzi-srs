@@ -1,13 +1,133 @@
 @import 'tailwindcss';
 
+/*
+ * Visual identity: a Chinese exercise book (作业本). Pale green-tinted paper, green 田字格 grid
+ * lines, blue-black ink for text, and the teacher's red pen for the main action and corrections.
+ * Hanzi are set in a Kai (楷体) face where the device has one: the shapes closest to handwriting.
+ *
+ * The tokens below are the only place colours are defined. The neutral scale is re-tinted towards
+ * the grid green, so every screen that uses neutral-* (borders, secondary text) follows the theme.
+ */
+@theme {
+  --font-sans:
+    'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-hanzi:
+    'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', 'TW-Kai', 'Noto Serif CJK SC', 'Songti SC',
+    'PingFang SC', serif;
+
+  --color-paper: oklch(0.975 0.012 150);
+  --color-paper-raised: oklch(0.995 0.006 150);
+  --color-ink: oklch(0.25 0.035 255);
+  --color-ink-soft: oklch(0.45 0.03 220);
+  --color-ink-faint: oklch(0.72 0.02 180);
+  --color-grid: oklch(0.8 0.06 155);
+  --color-grid-strong: oklch(0.6 0.09 155);
+  --color-pen: oklch(0.53 0.2 25);
+  --color-pen-soft: oklch(0.93 0.04 25);
+  --color-jade: oklch(0.5 0.11 160);
+  --color-ochre: oklch(0.58 0.12 70);
+  --color-indigo: oklch(0.45 0.12 255);
+
+  /* Filled buttons (white text): the same in light and dark mode, contrast ≥ 4.5:1. The main action
+     is red-700, the teacher's pen. */
+  --color-again: oklch(0.5 0.19 25);
+  --color-hard: oklch(0.5 0.1 65);
+  --color-good: oklch(0.47 0.1 160);
+  --color-easy: oklch(0.46 0.12 255);
+
+  /* Neutral greys with a trace of the grid green. */
+  --color-neutral-50: oklch(0.985 0.006 160);
+  --color-neutral-100: oklch(0.96 0.01 160);
+  --color-neutral-200: oklch(0.92 0.014 160);
+  --color-neutral-300: oklch(0.86 0.02 160);
+  --color-neutral-400: oklch(0.72 0.022 165);
+  --color-neutral-500: oklch(0.58 0.022 170);
+  --color-neutral-600: oklch(0.46 0.022 190);
+  --color-neutral-700: oklch(0.38 0.02 210);
+  --color-neutral-800: oklch(0.29 0.02 230);
+  --color-neutral-900: oklch(0.23 0.025 245);
+  --color-neutral-950: oklch(0.17 0.02 245);
+}
+
 @layer base {
   html {
     color-scheme: light dark;
   }
 
   body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
     /* Respect the iPhone notch / home indicator when running standalone. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
       env(safe-area-inset-left);
+  }
+
+  /* Every hanzi on screen is marked lang="zh-Hans" (cards, exercises, import preview); pinyin is
+     zh-Latn-pinyin and keeps the Latin face. */
+  :lang(zh-Hans),
+  :lang(zh-Hant) {
+    font-family: var(--font-hanzi);
+  }
+
+  /* Stroke-order animation colours: Hanzi Writer only reads hex/rgb, not oklch. */
+  :root {
+    --hint-stroke: #c0182b;
+    --hint-outline: #c4dccb;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-indigo);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      /* The same book at night: dark green-black paper, chalky ink, a brighter red pen. */
+      --color-paper: oklch(0.2 0.018 170);
+      --color-paper-raised: oklch(0.24 0.02 170);
+      --color-ink: oklch(0.93 0.015 150);
+      --color-ink-soft: oklch(0.76 0.02 160);
+      --color-ink-faint: oklch(0.5 0.02 170);
+      --color-grid: oklch(0.38 0.045 160);
+      --color-grid-strong: oklch(0.55 0.07 160);
+      --color-pen: oklch(0.68 0.17 25);
+      --color-pen-soft: oklch(0.3 0.06 25);
+      --color-jade: oklch(0.7 0.11 160);
+      --color-ochre: oklch(0.75 0.12 75);
+      --color-indigo: oklch(0.74 0.1 255);
+      --hint-stroke: #ff7a6b;
+      --hint-outline: #35503f;
+    }
+  }
+}
+
+@layer components {
+  /* A 田字格 cell: solid green frame with dashed centre lines, as in a handwriting exercise book. */
+  .tianzige {
+    border: 1.5px solid var(--color-grid-strong);
+    background-image:
+      repeating-linear-gradient(to bottom, var(--color-grid) 0 6px, transparent 6px 10px),
+      repeating-linear-gradient(to right, var(--color-grid) 0 6px, transparent 6px 10px);
+    background-size:
+      1px 100%,
+      100% 1px;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  /* Ruled exercise-book rows: the home menu and other lists of actions. */
+  .ruled > * + * {
+    border-top: 1px solid var(--color-grid);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

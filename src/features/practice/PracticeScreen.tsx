@@ -40,7 +40,8 @@ const SECONDARY =
   'min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium disabled:opacity-40';
 
 /**
- * Free practice: pick a mode (Recognition or Writing), then random batches of the topic's cards,
+ * Free practice: pick a mode (Recognition or Writing, independent of each other: writing does not
+ * wait for the word's recognition card to be reviewed), then random batches of the topic's cards,
  * outside the schedule. Ratings only move the card within the batch ("Again" brings it back at
  * the end); nothing is saved — no FSRS update, no ReviewLog, no daily limit. "Finish" is always
  * available, so an all-"Again" batch cannot trap you.
@@ -279,6 +280,64 @@ export default function PracticeScreen({
   );
 }
 
+/** One practice mode on the choice screen: what you see, what you give back. */
+function ModeButton({
+  title,
+  prompt,
+  promptLang,
+  answer,
+  answerLang,
+  count,
+  disabled,
+  onChoose,
+}: {
+  readonly title: string;
+  readonly prompt: string;
+  readonly promptLang: string;
+  readonly answer: string;
+  readonly answerLang: string;
+  readonly count: string;
+  readonly disabled: boolean;
+  readonly onChoose: () => void;
+}) {
+  const id = useId();
+  return (
+    <button
+      type="button"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-count`}
+      disabled={disabled}
+      onClick={onChoose}
+      className="flex min-h-14 w-full touch-manipulation items-center gap-4 rounded-xl border-2 border-grid-strong bg-paper-raised p-3 text-left disabled:opacity-50"
+    >
+      {/* What the card shows → what you answer, in two small copybook cells. */}
+      <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
+        <span
+          lang={promptLang}
+          className="tianzige relative grid size-12 place-items-center text-2xl leading-none"
+        >
+          {prompt}
+        </span>
+        <span className="text-ink-faint">›</span>
+        <span
+          lang={answerLang}
+          className="tianzige relative grid size-12 place-items-center text-2xl leading-none text-pen"
+        >
+          {answer}
+        </span>
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span id={`${id}-title`} className="text-lg font-bold">
+          {title}
+        </span>
+        <span id={`${id}-count`} className="text-sm text-ink-soft">
+          {count}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function ModeChoice({
   decks,
   onChoose,
@@ -286,52 +345,47 @@ function ModeChoice({
   readonly decks: Decks;
   readonly onChoose: (mode: CardKind) => void;
 }) {
-  const id = useId();
   const recognition = decks.recognition.items.length;
   const writing = decks.production.items.length;
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-1 flex-col justify-center gap-2 text-center">
-        <h2 className="text-2xl font-bold">What do you want to practise?</h2>
-        <p className="text-neutral-600 dark:text-neutral-400">
-          Practice does not change your review schedule.
+      <div className="flex flex-1 flex-col justify-center gap-2">
+        <h2 className="text-2xl font-bold tracking-tight">What do you want to practise?</h2>
+        <p className="text-ink-soft">
+          Each mode works on its own. Practice does not change your review schedule.
         </p>
       </div>
-      <div className="flex flex-col gap-1">
-        <button
-          type="button"
-          aria-describedby={`${id}-recognition`}
-          onClick={() => {
+      <div className="flex flex-col gap-3">
+        <ModeButton
+          title="Recognition"
+          prompt="字"
+          promptLang="zh-Hans"
+          answer="zì"
+          answerLang="zh-Latn-pinyin"
+          count={`${String(recognition)} ${plural(recognition, 'card', 'cards')}: see the hanzi, recall pinyin and meaning.`}
+          disabled={recognition === 0}
+          onChoose={() => {
             onChoose('recognition');
           }}
-          className={`${BIG_BUTTON} bg-red-700`}
-        >
-          Recognition
-        </button>
-        <p id={`${id}-recognition`} className="text-center text-sm">
-          {recognition} {plural(recognition, 'card', 'cards')}: see the hanzi, recall pinyin and
-          meaning.
-        </p>
-      </div>
-      <div className="flex flex-col gap-1">
-        <button
-          type="button"
-          aria-describedby={`${id}-writing`}
+        />
+        <ModeButton
+          title="Writing"
+          prompt="zì"
+          promptLang="zh-Latn-pinyin"
+          answer="字"
+          answerLang="zh-Hans"
+          count={
+            writing > 0
+              ? `${String(writing)} ${plural(writing, 'word', 'words')}: see pinyin and meaning, write the hanzi.`
+              : 'No words to write yet: a word needs a meaning and at most 4 characters.'
+          }
           disabled={writing === 0}
-          onClick={() => {
+          onChoose={() => {
             onChoose('production');
           }}
-          className={`${BIG_BUTTON} bg-sky-700`}
-        >
-          Writing
-        </button>
-        <p id={`${id}-writing`} className="text-center text-sm">
-          {writing > 0
-            ? `${String(writing)} ${plural(writing, 'word', 'words')}: see pinyin and meaning, write the hanzi.`
-            : 'No words to write yet: a word needs a meaning (up to 4 characters) and must have been seen in review first.'}
-        </p>
+        />
       </div>
     </div>
   );

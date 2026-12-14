@@ -22,16 +22,16 @@ export function ScreenHeader({
   children,
 }: Props) {
   return (
-    <header className="flex items-center gap-2">
+    <header className="flex items-center gap-2 border-b border-grid pb-2">
       <button
         ref={backRef}
         type="button"
         onClick={onBack}
-        className="-ml-2 min-h-11 min-w-11 touch-manipulation rounded-lg px-2 font-medium text-red-700 active:bg-neutral-200 dark:text-red-400 dark:active:bg-neutral-800"
+        className="-ml-2 min-h-11 min-w-11 touch-manipulation rounded-lg px-2 font-semibold text-pen active:bg-paper-raised"
       >
         ‹ {backLabel}
       </button>
-      <h1 id={titleId} className="flex-1 truncate text-xl font-bold">
+      <h1 id={titleId} className="flex-1 truncate text-xl font-bold tracking-tight">
         {title}
       </h1>
       {children}
