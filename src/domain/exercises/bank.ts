@@ -394,6 +394,24 @@ const VOCAB: readonly VocabWord[] = [
 纽约|Niǔyuē|New York
 `,
   ),
+  ...words(
+    'dates',
+    `
+来|lái|to come
+好啊|hǎo a|sure; great
+`,
+  ),
+  ...words(
+    'routine',
+    `
+喂|wèi|hello (on the phone)
+电视|diànshì|television
+看小说|kàn xiǎoshuō|to read novels
+喝下午茶|hē xiàwǔchá|to have afternoon tea
+这周|zhè zhōu|this week
+每周|měi zhōu|every week
+`,
+  ),
 ];
 
 const FILL: readonly FillBlankSet[] = [
@@ -573,6 +591,25 @@ const FILL: readonly FillBlankSet[] = [
     '8:08 = 八点__八。=零',
     '周末我常常去__买东西。=商场',
   ]),
+  fill('dates-5', 'dates', [
+    '你__？我二十四岁。=多少岁',
+    '我__在西班牙，今年在中国。=去年',
+    '今年是2026年，__是2027年。=明年',
+    '__，我没有时间。=不行',
+    '今天是我的生日，我请你吃__。=蛋糕',
+  ]),
+  fill('routine-5', 'routine', [
+    '起床以后，我先__，然后吃早饭。=洗脸',
+    '我的中国朋友请我去杭州__。=旅游',
+    '我去网吧__。=上网',
+    '我每天都__，常常踢足球。=运动',
+  ]),
+  fill('routine-6', 'routine', [
+    '今天是12月14号，__是11月。=上个月',
+    '今天是12月14号，__是1月。=下个月',
+    '我__都去滑雪。=每年',
+    '我们__考试，我要准备。=下周',
+  ]),
 ];
 
 const REORDER: readonly ReorderItem[] = [
@@ -711,6 +748,42 @@ const REORDER: readonly ReorderItem[] = [
     '每个月 我 都 去 上海',
   ]),
   reorder('routine-14', 'routine', '我 先 洗手 然后 吃饭。', 'I wash my hands first, then eat.'),
+  reorder('dates-13', 'dates', '我们 2027年 1月 12号 考试。', 'Our exam is on 12 January 2027.'),
+  reorder('dates-14', 'dates', '今天 我 请 你。', "I'll treat you today.", ['我 今天 请 你']),
+  reorder('dates-15', 'dates', '明天 不是 12月1号。', 'Tomorrow is not 1 December.'),
+  reorder(
+    'dates-16',
+    'dates',
+    '你 第一次 来 中国 是 几几年？',
+    'What year did you first come to China?',
+  ),
+  reorder(
+    'routine-15',
+    'routine',
+    '我 先 去食堂吃早饭， 然后 去教室上课。',
+    'First I go to the canteen for breakfast, then to class.',
+  ),
+  reorder('routine-16', 'routine', '我 每年 都 去 滑雪。', 'I go skiing every year.'),
+  reorder('routine-17', 'routine', '电影 下午两点半 开始。', 'The film starts at 2:30 p.m.'),
+  reorder(
+    'routine-18',
+    'routine',
+    '我 有时候 去图书馆， 有时候 去运动。',
+    'Sometimes I go to the library, sometimes I do sport.',
+  ),
+  reorder(
+    'routine-19',
+    'routine',
+    '我 下周 去 上海 旅游。',
+    "Next week I'm travelling to Shanghai.",
+    ['下周 我 去 上海 旅游'],
+  ),
+  reorder(
+    'routine-20',
+    'routine',
+    '图书馆 每天 几点 开门？',
+    'What time does the library open every day?',
+  ),
 ];
 
 const DIALOGUE: readonly DialogueItem[] = [
@@ -886,6 +959,42 @@ const DIALOGUE: readonly DialogueItem[] = [
   dialogue('routine-12', 'routine', ['A 你周末常常做什么？', 'B 我__。'], '每', [
     '每个周末都去爬山',
     '每周都去看电影',
+  ]),
+  dialogue('dates-13', 'dates', ['A 你__？', 'B 我2002年出生。'], '出生', [
+    '几几年出生',
+    '哪一年出生',
+    '哪年出生',
+  ]),
+  dialogue('dates-14', 'dates', ['A 你__来中国？', 'B 我九月来中国。'], '几月', ['几月']),
+  dialogue('dates-15', 'dates', ['A 我们周末去爬山，怎么样？', 'B __。'], '没问题', [
+    '没问题',
+    '好没问题',
+    'OK没问题',
+  ]),
+  dialogue('dates-16', 'dates', ['A 周五我们一起踢足球，怎么样？', 'B __，我没有时间。'], '行', [
+    '不行',
+  ]),
+  dialogue('routine-13', 'routine', ['A 你今天有什么安排？', 'B 上午九点我__。'], '见面', [
+    '跟中国朋友见面',
+    '跟朋友见面',
+    '和朋友见面',
+  ]),
+  dialogue('routine-14', 'routine', ['A 你周末常常做什么？', 'B 我__。'], '有时候……有时候', [
+    '有时候去市中心有时候在宿舍',
+  ]),
+  dialogue('routine-15', 'routine', ['A 今天下午你做什么？', 'B 我先去图书馆学习，__。'], '然后', [
+    '然后去运动',
+  ]),
+  dialogue(
+    'routine-16',
+    'routine',
+    ['A 电影几点开始？', 'B 下午两点半开始。我们__去吧。'],
+    '一刻',
+    ['两点一刻'],
+  ),
+  dialogue('routine-17', 'routine', ['A 你每天都吃早饭吗？', 'B 不，我__。'], '不是每天', [
+    '不是每天吃早饭',
+    '不是每天都吃早饭',
   ]),
 ];
 
