@@ -34,20 +34,38 @@ export function canProduce(word: Pick<Word, 'hanzi' | 'tags' | 'meaning'>): bool
   return isDrawable(word) && word.meaning.trim() !== '';
 }
 
+export interface EligibleOptions {
+  /**
+   * Hold a production card back until the word's recognition card has left New (default true).
+   * The review queue keeps this order (you write a word only after you have seen it, and new
+   * words don't cost two new cards on the same day); free practice turns it off, because it saves
+   * nothing and the user may want to practise writing on its own.
+   */
+  readonly requireRecognitionSeen?: boolean;
+}
+
 /**
- * The cards that may be studied at all (review queue and free practice): every recognition card,
- * and a production card only when its word can be produced (canProduce) and the word's
- * recognition card has left New — you write a word only after you have seen it.
- * `cards` must include the recognition cards of the same words.
+ * The cards that may be studied at all: every recognition card, and a production card only when
+ * its word can be produced (canProduce) and — unless `requireRecognitionSeen` is false — the
+ * word's recognition card has left New. `cards` must include the recognition cards of the same
+ * words when that check is on.
  */
-export function eligibleCards(cards: readonly Card[], wordById: ReadonlyMap<string, Word>): Card[] {
+export function eligibleCards(
+  cards: readonly Card[],
+  wordById: ReadonlyMap<string, Word>,
+  { requireRecognitionSeen = true }: EligibleOptions = {},
+): Card[] {
   const recognitionSeen = new Set(
     cards.filter((c) => c.kind === 'recognition' && c.state !== CardState.New).map((c) => c.wordId),
   );
   return cards.filter((card) => {
     if (card.kind !== 'production') return true;
     const word = wordById.get(card.wordId);
-    return word !== undefined && canProduce(word) && recognitionSeen.has(card.wordId);
+    return (
+      word !== undefined &&
+      canProduce(word) &&
+      (!requireRecognitionSeen || recognitionSeen.has(card.wordId))
+    );
   });
 }
 

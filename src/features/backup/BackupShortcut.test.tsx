@@ -21,7 +21,7 @@ describe('BackupShortcut', () => {
     await renderShortcut();
     const button = await screen.findByRole('button', { name: /Last backup: never/u });
     expect(button).toHaveTextContent('⚠');
-    expect(button.className).toContain('border-amber-600');
+    expect(button.className).toContain('text-ochre');
   });
 
   it('shows a recent backup without the warning', async () => {
@@ -30,7 +30,7 @@ describe('BackupShortcut', () => {
       name: /^Backup,\s?Last backup: 2 days ago$/u,
     });
     expect(button).not.toHaveTextContent('⚠');
-    expect(button.className).not.toContain('border-amber-600');
+    expect(button.className).not.toContain('text-ochre');
   });
 
   it('warns once 7 days have passed', async () => {

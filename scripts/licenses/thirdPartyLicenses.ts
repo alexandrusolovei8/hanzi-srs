@@ -16,12 +16,19 @@ export const LICENSES_FILE = 'THIRD_PARTY_LICENSES.txt';
  * - Workbox: vite-plugin-pwa builds the service worker with workbox-build in a separate bundle
  *   (`dist/workbox-*.js`). Review this list when updating vite-plugin-pwa (MAINTENANCE.md).
  * - Tailwind CSS: its base styles are generated into the CSS file.
+ *
+ * The stroke data (hanzi-writer-data) is not code and is not listed here: it ships next to its own
+ * licence, data/strokes/ARPHICPL.TXT (scripts/strokeData/plugin.ts).
  */
 export const EXTRA_PACKAGES: readonly { readonly name: string; readonly version: string }[] = [
   { name: 'workbox-core', version: '7.4.1' },
   { name: 'workbox-precaching', version: '7.4.1' },
   { name: 'workbox-routing', version: '7.4.1' },
   { name: 'workbox-strategies', version: '7.4.1' },
+  // Runtime cache of the stroke data (vite.config.ts runtimeCaching: expiration, statuses).
+  { name: 'workbox-expiration', version: '7.4.1' },
+  { name: 'workbox-cacheable-response', version: '7.4.1' },
+  { name: 'idb', version: '7.1.1' }, // used by workbox-expiration
   { name: 'tailwindcss', version: '4.3.5' },
 ];
 

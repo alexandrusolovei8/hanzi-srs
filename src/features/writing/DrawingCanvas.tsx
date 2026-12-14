@@ -207,7 +207,7 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
 
   const count = strokes.length;
   const buttonClass =
-    'min-h-14 touch-manipulation rounded-xl border-2 border-neutral-500 px-2 text-lg font-semibold disabled:opacity-40';
+    'min-h-14 touch-manipulation rounded-xl border-2 border-grid-strong bg-paper-raised px-2 text-lg font-semibold disabled:opacity-40';
 
   return (
     <div className="flex flex-col gap-2">
@@ -222,14 +222,11 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
         <div
           aria-hidden="true"
           data-testid="guide"
-          className="pointer-events-none absolute inset-3 grid rounded-lg border-2 border-neutral-400 dark:border-neutral-600"
+          className="pointer-events-none absolute inset-3 grid rounded-sm bg-paper-raised outline-2 outline-grid-strong"
           style={{ gridTemplateColumns: `repeat(${String(columns)}, 1fr)` }}
         >
           {Array.from({ length: columns * rows }, (_, i) => (
-            <div
-              key={i}
-              className="relative border border-neutral-300 before:absolute before:inset-x-0 before:top-1/2 before:border-t before:border-dashed before:border-neutral-300 after:absolute after:inset-y-0 after:left-1/2 after:border-l after:border-dashed after:border-neutral-300 dark:border-neutral-700 dark:before:border-neutral-700 dark:after:border-neutral-700"
-            />
+            <div key={i} className="tianzige relative border-[0.75px]" />
           ))}
         </div>
         <canvas
@@ -244,7 +241,7 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
           onContextMenu={(e) => {
             e.preventDefault();
           }}
-          className={`absolute inset-0 h-full w-full touch-none select-none text-neutral-900 [-webkit-touch-callout:none] dark:text-neutral-100 ${locked ? '' : 'cursor-crosshair'}`}
+          className={`absolute inset-0 h-full w-full touch-none select-none text-ink [-webkit-touch-callout:none] ${locked ? '' : 'cursor-crosshair'}`}
         />
       </div>
       {!locked && (

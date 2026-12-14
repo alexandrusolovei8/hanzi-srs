@@ -19,7 +19,7 @@
 | Enrichment    | Missing pinyin → `pinyin-pro`. Missing meaning stays empty (CC-CEDICT lookup: future version). User can edit any field.                    |
 | Review (FSRS) | `ts-fsrs` scheduling. Ratings Again/Hard/Good/Easy. Every review appends a `ReviewLog`.                                                    |
 | Card kinds    | `recognition`: hanzi → meaning + pinyin. `production`: pinyin + meaning → write hanzi by hand, reveal, self-assess (no Hanzi Writer).      |
-| Free practice | Practice outside the schedule, no consequences (no FSRS, no ReviewLog). Stroke-order checking (Hanzi Writer): future version.              |
+| Free practice | Practice outside the schedule, no consequences (no FSRS, no ReviewLog). Stroke-order checking: future version.                             |
 | Topic         | A topic is a deck. Home selects all decks or one; review and free practice follow it.                                                      |
 | Backup        | Export/import full JSON backup with `schemaVersion`. Periodic reminder. Import can merge with existing data.                               |
 | Stats         | Due today, reviewed today (M4b, §5 "Statistics"); streak (days) later.                                                                     |
@@ -77,13 +77,18 @@ recognition card has left New — so the daily workload does not jump, but the "
   wait until the next study day; a card that was itself rated today keeps going (learning steps).
 - Screen: "Write the word" with pinyin and meaning above a canvas (Pointer Events, normalized strokes, never saved);
   "Show answer" shows the hanzi large above the canvas, whose drawing stays as it was, then Again/Hard/Good/Easy.
+- Stroke-order hint (optional, closed by default): "Show stroke order" animates each character with Hanzi Writer, on
+  production cards at any time and on recognition cards after "Show answer". Data: `hanzi-writer-data` self-hosted under
+  `data/strokes/` (Arphic PL, unmodified, licence next to it), cached by the service worker on first use; startup
+  requests the characters of every word so the hint works offline.
 
 **Topic.** Device-local selection in `meta` (`topic: { deckId }`, absent = all decks), not in backups. A deck that no longer
 exists reads as "all decks" and the selection is forgotten. The queue is limited to the topic's words; the new-card limit
 stays global across topics.
 
 **Free practice.** First choose a mode: Recognition (every recognition card of the topic, New included) or Writing (production
-cards that pass the same eligibility as the queue, without the sibling rule). Random batches of 20, read in one read-only
+cards of every word that `canProduce`, also before its recognition card left New: the two modes are independent; no
+sibling rule). Random batches of 20, read in one read-only
 transaction; the session lives in memory only. "Again" sends the card to the end of the batch; "Finish" is always available.
 
 ### Settings

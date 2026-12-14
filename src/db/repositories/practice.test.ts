@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { CardState } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import { makeCard } from '../../domain/test-utils/fixtures.ts';
 import { setupRepos, unwrap } from '../test-utils/setup.ts';
@@ -29,7 +28,7 @@ const hanzi = (deck: { items: readonly { word: { hanzi: string } }[] }) =>
   deck.items.map((i) => i.word.hanzi).sort();
 
 describe('PracticeRepository.load — production (writing)', () => {
-  it('offers words that can be produced once their recognition card has left New', async () => {
+  it('offers every word that can be produced, also before its recognition card was reviewed', async () => {
     const app = setupRepos();
     unwrap(
       await app.repos.imports.commit(
@@ -42,13 +41,7 @@ describe('PracticeRepository.load — production (writing)', () => {
         { updateChanged: false },
       ),
     );
-    expect((await app.repos.practice.load('production')).items).toEqual([]); // all New
-
-    for (const card of await app.repos.cards.listActive()) {
-      if (card.kind === 'recognition') {
-        unwrap(await app.repos.cards.updateSchedule(card.id, { state: CardState.Review }));
-      }
-    }
+    // All cards are New: writing is practisable on its own, without reviewing recognition first.
     const items = (await app.repos.practice.load('production')).items;
     expect(items.map((i) => i.word.hanzi).sort()).toEqual(['你好', '谢谢'].sort());
     expect(items.every((i) => i.card.kind === 'production')).toBe(true);

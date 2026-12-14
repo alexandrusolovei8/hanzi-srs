@@ -3,6 +3,8 @@ import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupShortcut } from '../backup/BackupShortcut.tsx';
+import { BIG_BUTTON } from '../../ui/grades.ts';
+import { menuStatus, MENU_ROW, MENU_ROW_ATTENTION } from '../../ui/menu.ts';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
 export type HomeTarget =
@@ -112,16 +114,47 @@ export function HomeScreen({
     setAttempt((n) => n + 1);
   }
 
+  const menuItem = (target: HomeTarget, label: string) => (
+    <li>
+      <button
+        type="button"
+        onClick={() => {
+          onNavigate(target);
+        }}
+        className={MENU_ROW}
+      >
+        <span>{label}</span>
+        <span aria-hidden="true" className="text-2xl font-normal text-grid-strong">
+          ›
+        </span>
+      </button>
+    </li>
+  );
+
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <header className="pt-6 text-center">
-        <h1 className="text-3xl font-bold">Hanzi SRS</h1>
-        <p className="text-lg text-neutral-600 dark:text-neutral-300">汉字 · spaced repetition</p>
+      <header className="flex items-center gap-4 pt-4">
+        {/* The app's mark: 汉字 written in two 田字格 cells, as on the first page of a copybook. */}
+        <div aria-hidden="true" className="flex shrink-0">
+          {['汉', '字'].map((c, i) => (
+            <span
+              key={c}
+              lang="zh-Hans"
+              className={`tianzige relative grid size-14 place-items-center bg-paper-raised text-4xl leading-none ${i === 0 ? 'text-pen' : '-ml-[1.5px]'}`}
+            >
+              {c}
+            </span>
+          ))}
+        </div>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">Hanzi SRS</h1>
+          <p className="text-sm text-ink-soft">Spaced repetition and writing practice</p>
+        </div>
       </header>
 
       {data && data.decks.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={topicId} className="font-medium">
+        <div className="flex items-center gap-3">
+          <label htmlFor={topicId} className="font-semibold">
             Topic
           </label>
           {/* text-base (16 px): iOS Safari zooms into smaller form controls on focus. */}
@@ -129,7 +162,7 @@ export function HomeScreen({
             id={topicId}
             value={chosenTopic ?? data.overview.topic?.id ?? ''}
             onChange={(e) => void changeTopic(e.target.value)}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 bg-transparent px-3 text-base"
+            className="min-h-11 min-w-0 flex-1 touch-manipulation rounded-lg border border-grid-strong bg-paper-raised px-3 text-base"
           >
             <option value="">All decks</option>
             {data.decks.map((deck) => (
@@ -138,130 +171,103 @@ export function HomeScreen({
               </option>
             ))}
           </select>
-          {topicError && (
-            <p role="alert" className="text-red-700 dark:text-red-400">
-              The topic could not be saved on this device. Try again.
-            </p>
-          )}
         </div>
       )}
+      {topicError && (
+        <p role="alert" className="-mt-4 text-pen">
+          The topic could not be saved on this device. Try again.
+        </p>
+      )}
 
-      <section aria-labelledby="due-title" className="flex flex-col gap-3 text-center">
+      <section aria-labelledby="due-title" className="flex flex-col gap-2">
         <h2 id="due-title" className="sr-only">
           Today
         </h2>
-        <div role="status" aria-live="polite">
+        <div role="status" aria-live="polite" className="flex flex-col gap-1">
           {failed ? (
-            <div role="alert" className="flex flex-col gap-2">
+            <div role="alert" className="flex flex-col items-start gap-2">
               <p>Your cards could not be read from this device.</p>
               <button
                 type="button"
                 onClick={() => {
                   setAttempt((n) => n + 1);
                 }}
-                className="min-h-11 touch-manipulation self-center rounded-lg border border-neutral-500 px-4 font-medium"
+                className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-semibold"
               >
                 Try again
               </button>
             </div>
           ) : overview ? (
             <>
-              <p className="text-2xl font-semibold">{dueText(overview)}</p>
+              <p className="text-3xl leading-tight font-bold tracking-tight">{dueText(overview)}</p>
               {counts && overview.queue.cards.length > 0 && (
-                <p className="text-neutral-600 dark:text-neutral-300">
-                  {counts.new} new · {counts.learning} learning · {counts.review} to review
+                <p className="text-ink-soft">
+                  {counts.new} new, {counts.learning} learning, {counts.review} to review
                 </p>
               )}
-              <p className="text-sm text-neutral-600 dark:text-neutral-300">
-                {reviewedText(overview)}
-              </p>
+              <p className="text-sm text-ink-soft">{reviewedText(overview)}</p>
               {overview.queue.reviewLimitReached !== undefined && (
-                <p className="font-medium">
+                <p className="font-semibold text-ochre">
                   {reviewLimitMessage(overview.queue.reviewLimitReached)}
                 </p>
               )}
             </>
           ) : (
-            <p>Loading…</p>
+            <p className="text-ink-soft">Loading…</p>
           )}
         </div>
       </section>
 
-      <div className="mt-auto flex flex-col gap-3">
+      <nav aria-label="Study and data" className="mt-auto flex flex-col gap-4">
+        <ul className="ruled border-y border-grid">
+          {menuItem('practice', 'Free practice')}
+          {menuItem('exercises', 'Exam exercises')}
+          {menuItem('import', 'Import words')}
+          <li>
+            <BackupShortcut
+              backup={repos.backup}
+              clock={clock}
+              onOpen={() => {
+                onNavigate('backup');
+              }}
+            />
+          </li>
+          {syncEnabled && (
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('sync');
+                }}
+                className={`${MENU_ROW} ${syncAttention ? MENU_ROW_ATTENTION : ''}`}
+              >
+                <span>Sync</span>
+                {/* Screen readers read the whole button as one name: "Sync, Synced 17:05". */}
+                <span aria-live="polite" className={menuStatus(syncAttention)}>
+                  {syncStatus !== '' && <span className="sr-only">, </span>}
+                  {syncAttention && <span aria-hidden="true">⚠ </span>}
+                  {syncStatus}
+                  {syncStatus === '' && (
+                    <span aria-hidden="true" className="text-2xl text-grid-strong">
+                      ›
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          )}
+          {menuItem('settings', 'Settings')}
+        </ul>
         <button
           type="button"
           onClick={() => {
             onNavigate('review');
           }}
-          className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 text-lg font-semibold text-white"
+          className={`${BIG_BUTTON} bg-red-700`}
         >
           {overview?.sessionInProgress ? 'Continue review' : 'Start review'}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('practice');
-          }}
-          className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
-        >
-          Free practice
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('exercises');
-          }}
-          className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
-        >
-          Exam exercises
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('import');
-          }}
-          className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
-        >
-          Import words
-        </button>
-        <BackupShortcut
-          backup={repos.backup}
-          clock={clock}
-          onOpen={() => {
-            onNavigate('backup');
-          }}
-        />
-        {syncEnabled && (
-          <button
-            type="button"
-            onClick={() => {
-              onNavigate('sync');
-            }}
-            className={`flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-lg border px-3 py-1 text-left ${
-              syncAttention
-                ? 'border-2 border-amber-600 text-amber-800 dark:text-amber-300'
-                : 'border-neutral-500'
-            }`}
-          >
-            <span className="font-medium">Sync</span>
-            {/* Screen readers read the whole button as one name: "Sync, Synced 17:05". */}
-            <span aria-live="polite" className="text-sm">
-              {syncStatus !== '' && <span className="sr-only">, </span>}
-              {syncAttention && <span aria-hidden="true">⚠ </span>}
-              {syncStatus}
-            </span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('settings');
-          }}
-          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
-        >
-          Settings
-        </button>
-      </div>
+      </nav>
     </div>
   );
 }

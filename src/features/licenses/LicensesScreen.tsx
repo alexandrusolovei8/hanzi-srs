@@ -50,6 +50,23 @@ export default function LicensesScreen({ onBack, loadText = loadLicenses }: Lice
         Hanzi SRS is open source (MIT licence) and includes code from the packages below. Their
         licences and notices are reproduced in full.
       </p>
+      <p className="text-sm text-neutral-600 dark:text-neutral-300">
+        Stroke-order data comes from{' '}
+        <a
+          href="https://github.com/chanind/hanzi-writer-data"
+          className="underline underline-offset-2"
+        >
+          hanzi-writer-data
+        </a>{' '}
+        (derived from Make Me a Hanzi and the Arphic fonts), shipped unmodified under the{' '}
+        <a
+          href={`${import.meta.env.BASE_URL}data/strokes/ARPHICPL.TXT`}
+          className="underline underline-offset-2"
+        >
+          Arphic Public License
+        </a>
+        .
+      </p>
 
       {failed ? (
         <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 p-3">

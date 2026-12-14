@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { backupStatus, formatDaysAgo, type BackupStatus } from '../../domain/backupStatus.ts';
 import type { Clock } from '../../domain/clock.ts';
 import type { Repositories } from '../../db/repositories/index.ts';
+import { menuStatus, MENU_ROW, MENU_ROW_ATTENTION } from '../../ui/menu.ts';
 
 interface Props {
   readonly backup: Pick<Repositories['backup'], 'lastExportAt'>;
@@ -41,15 +42,11 @@ export function BackupShortcut({ backup, clock, onOpen }: Props) {
     <button
       type="button"
       onClick={onOpen}
-      className={`flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-lg border px-3 py-1 text-left ${
-        status?.overdue
-          ? 'border-2 border-amber-600 text-amber-800 dark:text-amber-300'
-          : 'border-neutral-500'
-      }`}
+      className={`${MENU_ROW} ${status?.overdue ? MENU_ROW_ATTENTION : ''}`}
     >
-      <span className="font-medium">Backup</span>
+      <span>Backup</span>
       {status && (
-        <span className="text-sm">
+        <span className={menuStatus(status.overdue)}>
           {/* Screen readers read the whole button as one name: "Backup, Last backup: …". */}
           <span className="sr-only">, </span>
           {status.overdue && <span aria-hidden="true">⚠ </span>}

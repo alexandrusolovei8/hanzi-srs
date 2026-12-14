@@ -347,9 +347,9 @@ deployed PWA. Still pending: the real-use trial above, and the two dependency it
 
 ### Hanzi Writer (moved out of M5)
 
-- [ ] Hanzi Writer adapter; self-hosted stroke data with SW runtime cache
+- [x] Hanzi Writer adapter; self-hosted stroke data with SW runtime cache (2026-12-14: optional stroke-order hint on cards; startup warms the cache with the user's characters)
 - [ ] Production cards checked by Hanzi Writer quiz, with mistake-based rating suggestion
-- [ ] Stroke-order practice per character
+- [ ] Stroke-order practice per character (free practice Writing no longer waits for a recognition review, 2026-12-14)
 
 **SE concept:** Adapter pattern for third-party libraries; offline-first caching strategies (precache vs runtime cache).
 

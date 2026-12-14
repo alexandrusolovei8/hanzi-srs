@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CardState } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
 import type { Repositories } from '../../db/repositories/index.ts';
 import { setupRepos, unwrap } from '../../db/test-utils/setup.ts';
@@ -30,15 +29,6 @@ async function setup(words: ImportCandidate[], deck = 'HSK 1') {
     );
   }
   return ctx;
-}
-
-/** Marks every recognition card as seen, so its word can be written. */
-async function seeAll(repos: Repositories) {
-  for (const card of await repos.cards.listActive()) {
-    if (card.kind === 'recognition') {
-      unwrap(await repos.cards.updateSchedule(card.id, { state: CardState.Review }));
-    }
-  }
 }
 
 function renderScreen(repos: Repositories) {
@@ -233,24 +223,25 @@ describe('PracticeScreen — recognition', () => {
 });
 
 describe('PracticeScreen — choosing a mode', () => {
-  it('shows how many cards each mode has, and disables Writing when there is nothing to write', async () => {
+  it('shows how many cards each mode has; Writing does not wait for a review', async () => {
     const ctx = await setup([word('你好', 'nǐ hǎo', 'hello'), word('米')]);
-    const { user } = renderScreen(ctx.repos);
+    renderScreen(ctx.repos);
 
     const writing = await screen.findByRole('button', { name: 'Writing' });
     expect(screen.getByRole('button', { name: 'Recognition' })).toHaveAccessibleDescription(
       /^2 cards: see the hanzi/u,
     );
-    expect(writing).toBeDisabled(); // nothing seen in review yet
-    expect(writing).toHaveAccessibleDescription(/^No words to write yet/u);
+    // Nothing was reviewed yet: 你好 can still be written (米 has no meaning).
+    expect(writing).toBeEnabled();
+    expect(writing).toHaveAccessibleDescription(/^1 word: see pinyin and meaning/u);
+  });
 
-    await seeAll(ctx.repos);
-    await user.click(screen.getByRole('button', { name: 'Recognition' }));
-    await answer(user, 'Good');
-    await answer(user, 'Good');
-    await user.click(await screen.findByRole('button', { name: 'Change mode' }));
-    // The counts were read when the screen opened; reopening it would show 1 word to write.
-    expect(await screen.findByRole('button', { name: 'Recognition' })).toBeEnabled();
+  it('disables Writing when no word can be written', async () => {
+    const ctx = await setup([word('米')]);
+    renderScreen(ctx.repos);
+    const writing = await screen.findByRole('button', { name: 'Writing' });
+    expect(writing).toBeDisabled();
+    expect(writing).toHaveAccessibleDescription(/^No words to write yet/u);
   });
 });
 
@@ -260,7 +251,6 @@ describe('PracticeScreen — writing', () => {
       word('你好', 'nǐ hǎo', 'hello'),
       word('米', 'mǐ', ''), // no meaning: never written
     ]);
-    await seeAll(ctx.repos);
     const { user } = renderScreen(ctx.repos);
     const writing = await screen.findByRole('button', { name: 'Writing' });
     expect(writing).toHaveAccessibleDescription(/^1 word: see pinyin and meaning/u);
@@ -286,7 +276,6 @@ describe('PracticeScreen — writing', () => {
 
   it('a card that comes straight back after "Again" starts with a blank canvas', async () => {
     const ctx = await setup([word('一', 'yī', 'one')]); // a batch of one card
-    await seeAll(ctx.repos);
     const { user } = renderScreen(ctx.repos);
     await start(user, 'Writing');
 
@@ -305,7 +294,6 @@ describe('PracticeScreen — writing', () => {
 
   it('starts every writing card with a blank canvas', async () => {
     const ctx = await setup([word('一', 'yī', 'one'), word('二', 'èr', 'two')]);
-    await seeAll(ctx.repos);
     const before = await snapshot(ctx);
     const { user } = renderScreen(ctx.repos);
     await start(user, 'Writing');

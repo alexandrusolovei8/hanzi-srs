@@ -14,7 +14,10 @@ import {
 } from './thirdPartyLicenses.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const WORKBOX = EXTRA_PACKAGES.filter((p) => p.name.startsWith('workbox-')).map((p) => p.name);
+/** The service worker's packages: Workbox, and idb (IndexedDB helper of workbox-expiration). */
+const WORKBOX = EXTRA_PACKAGES.filter((p) => p.name.startsWith('workbox-') || p.name === 'idb').map(
+  (p) => p.name,
+);
 
 let outDir: string;
 /** Module ids of every chunk, as the bundler saw them (recorded by a probe plugin). */
