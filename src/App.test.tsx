@@ -170,6 +170,84 @@ describe('App navigation', () => {
     expect(connectSync).toHaveBeenCalledTimes(1);
   });
 
+  it('syncs by itself on start and after a review, and home shows what came in', async () => {
+    const other = setupRepos();
+    await importWords(other.repos, '你好', '谢谢');
+    let copy: { data: unknown; version: number } | undefined = {
+      data: unwrap(await other.repos.backup.syncMerge(undefined)).upload,
+      version: 1,
+    };
+    const pull = vi.fn(() => Promise.resolve({ ok: true as const, value: copy }));
+    const push = vi.fn((data: unknown, basedOn: number) => {
+      copy = { data, version: basedOn + 1 };
+      return Promise.resolve({ ok: true as const, value: 'saved' as const });
+    });
+    const account = {
+      email: () => Promise.resolve('me@example.com'),
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+    };
+    const ctx = setupRepos();
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        reviewTimings={{ tapGuardMs: 0 }}
+        syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
+        connectSync={() => Promise.resolve({ account, remote: { pull, push } })}
+      />,
+    );
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('2 cards due')).toBeInTheDocument();
+    expect(await screen.findByText(/^Synced \d\d:\d\d$/)).toBeInTheDocument();
+    expect(pull).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Start review' }));
+    await rate(user, 'Easy');
+    await screen.findByText('谢谢');
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledOnce();
+    });
+    expect(copy).toMatchObject({ version: 2 });
+  });
+
+  it('shows no sync status when this device is not signed in', async () => {
+    const ctx = setupRepos();
+    const pull = vi.fn();
+    const email = vi.fn(() => Promise.resolve(undefined));
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
+        connectSync={() =>
+          Promise.resolve({
+            account: {
+              email,
+              signIn: vi.fn(),
+              signOut: vi.fn(),
+            },
+            remote: { pull, push: vi.fn() },
+          })
+        }
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'Sync' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(email).toHaveBeenCalled();
+    });
+    expect(screen.queryByText(/Synced|Syncing|Offline|needs attention/)).not.toBeInTheDocument();
+    expect(pull).not.toHaveBeenCalled();
+  });
+
   it('opens Settings from home and returns home', async () => {
     // SPEC §5 Settings: "Settings screen, opened from home".
     const { user } = renderApp(setupRepos());

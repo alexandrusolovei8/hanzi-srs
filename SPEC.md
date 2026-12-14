@@ -359,7 +359,13 @@ It automates "Merge backup": the device stays the source of truth and works offl
   public sign-ups disabled. Password sign-in instead of magic links because a link opens in Safari, whose storage is
   separate from the Home Screen app. The session lives in the app's `localStorage`; "Sign out" is per device.
 - **Configuration:** `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` at build time, from the committed `.env.production` (public values: they ship in the bundle anyway). Without them there is no Sync button and the app behaves as before. The secret / `service_role` key is never used by the app.
-- **Not synced:** settings and other device-local `meta` (as with backups). Manual sync only for now ("Sync now").
+- **Not synced:** settings and other device-local `meta` (as with backups).
+- **Automatic sync** (`features/sync/autoSync.ts`), when the device is signed in: on app start, when it comes back
+  from the background (at most every 5 minutes), and when home is shown again after a review or the Sync screen. It
+  runs only on the home screen, after the last rating is saved, never two at once. A line under the Sync button shows
+  "Synced HH:MM", "Offline: will sync later" or "Sync needs attention: open Sync" (signed out again, damaged server
+  copy, or words the merge would hide: never hidden without the user's confirmation on the Sync screen). A lost race
+  with another device is silent (the next trigger catches up). Home reloads when a sync changed the data.
 - **Size:** the whole data set travels on each push (simple and reuses the tested merge); fine for personal use.
   Row-level incremental sync is a possible later step.
 
