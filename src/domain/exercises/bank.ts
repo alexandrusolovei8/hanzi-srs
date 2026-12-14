@@ -303,6 +303,21 @@ const VOCAB: readonly VocabWord[] = [
 中文|Zhōngwén|Chinese
 女朋友|nǚpéngyou|girlfriend
 对|duì|right; correct
+以前|yǐqián|before
+年|nián|year
+日|rì|day (written)
+周|zhōu|week
+出生|chūshēng|to be born
+寒假|hánjià|winter holiday
+第一次|dì yī cì|the first time
+大家|dàjiā|everyone
+行|xíng|OK; all right
+不行|bù xíng|no; not OK
+太好了|tài hǎo le|great!
+吧|ba|(suggestion particle)
+上海|Shànghǎi|Shanghai
+蜡烛|làzhú|candle
+红包|hóngbāo|red envelope (money gift)
 `,
   ),
   ...words(
@@ -348,6 +363,35 @@ const VOCAB: readonly VocabWord[] = [
 星期天|xīngqītiān|Sunday
 动物园|dòngwùyuán|zoo
 熊猫|xióngmāo|panda
+早午饭|zǎowǔfàn|brunch
+下午茶|xiàwǔchá|afternoon tea
+洗手|xǐ shǒu|to wash one's hands
+洗脸|xǐ liǎn|to wash one's face
+运动|yùndòng|to do sport; exercise
+看书|kàn shū|to read (books)
+小说|xiǎoshuō|novel
+比赛|bǐsài|match; competition
+作业|zuòyè|homework
+课|kè|class; lesson
+每|měi|every
+每年|měi nián|every year
+每个人|měi ge rén|everyone
+上周|shàng zhōu|last week
+下周|xià zhōu|next week
+上个月|shàng ge yuè|last month
+下个月|xià ge yuè|next month
+零|líng|zero
+见|jiàn|to see; to meet
+事|shì|matter; thing (to do)
+旅游|lǚyóu|to travel
+商场|shāngchǎng|shopping mall
+饭店|fàndiàn|restaurant; hotel
+市中心|shì zhōngxīn|city centre
+滑雪|huáxuě|to ski
+网球|wǎngqiú|tennis
+马德里|Mǎdélǐ|Madrid
+伦敦|Lúndūn|London
+纽约|Niǔyuē|New York
 `,
   ),
 ];
@@ -491,6 +535,13 @@ const FILL: readonly FillBlankSet[] = [
     'A：我们一起去吧！ B：好，__。=没问题',
     '我准备一月__。=回国',
   ]),
+  fill('dates-4', 'dates', [
+    '来中国__，你在哪儿？=以前',
+    '你几几年__？=出生',
+    '明天是林娜的生日，__准备一起请她吃饭。=大家',
+    '你__一次来中国是几几年？=第',
+    'A：周五我们一起踢足球，怎么样？ B：__，我没有时间。=不行',
+  ]),
   fill('routine-1', 'routine', [
     '我早上七点__，然后吃早饭。=起床',
     '晚上十一点，我__。=睡觉',
@@ -513,6 +564,14 @@ const FILL: readonly FillBlankSet[] = [
     '4:15 = 四点__。=一刻',
     '7:45 = __一刻八点。=差',
     '4:00 am = __四点。=凌晨',
+  ]),
+  fill('routine-4', 'routine', [
+    '__，你好！我是崔浩。=喂',
+    '今天晚上你有时间吗？有时间，什么__？=事',
+    '我__个月都去上海。=每',
+    '__个月是一月，这个月是十二月。=下',
+    '8:08 = 八点__八。=零',
+    '周末我常常去__买东西。=商场',
   ]),
 ];
 
@@ -612,6 +671,14 @@ const REORDER: readonly ReorderItem[] = [
   reorder('dates-10', 'dates', '我们 周末 去 爬山 吧。', "Let's go hiking at the weekend.", [
     '周末 我们 去 爬山 吧',
   ]),
+  reorder(
+    'dates-11',
+    'dates',
+    '来中国以前 你 在 哪儿？',
+    'Where were you before coming to China?',
+    ['你 来中国以前 在 哪儿'],
+  ),
+  reorder('dates-12', 'dates', '你 是 几几年 出生 的？', 'What year were you born?'),
   reorder('routine-1', 'routine', '我 早上七点 起床。', 'I get up at seven in the morning.', [
     '早上七点 我 起床',
   ]),
@@ -640,6 +707,10 @@ const REORDER: readonly ReorderItem[] = [
   reorder('routine-12', 'routine', '你 今天 有 什么 安排？', 'What are your plans for today?', [
     '今天 你 有 什么 安排',
   ]),
+  reorder('routine-13', 'routine', '我 每个月 都 去 上海。', 'I go to Shanghai every month.', [
+    '每个月 我 都 去 上海',
+  ]),
+  reorder('routine-14', 'routine', '我 先 洗手 然后 吃饭。', 'I wash my hands first, then eat.'),
 ];
 
 const DIALOGUE: readonly DialogueItem[] = [
@@ -769,6 +840,10 @@ const DIALOGUE: readonly DialogueItem[] = [
     '昨天22号',
     '昨天二十二号',
   ]),
+  dialogue('dates-12', 'dates', ['A 来中国以前，你在哪儿？', 'B __。'], '以前', [
+    '来中国以前我在西班牙',
+    '以前我在西班牙',
+  ]),
   dialogue('routine-1', 'routine', ['A 你每天几点起床？', 'B 我__。'], '点', [
     '七点起床',
     '早上七点起床',
@@ -803,6 +878,14 @@ const DIALOGUE: readonly DialogueItem[] = [
   dialogue('routine-10', 'routine', ['A 你常常去图书馆吗？', 'B 不常去，我__。'], '有时候', [
     '有时候去',
     '有时候去图书馆',
+  ]),
+  dialogue('routine-11', 'routine', ['A 喂，今天下午你有时间吗？', 'B 有时间，__？'], '事', [
+    '什么事',
+    '有什么事',
+  ]),
+  dialogue('routine-12', 'routine', ['A 你周末常常做什么？', 'B 我__。'], '每', [
+    '每个周末都去爬山',
+    '每周都去看电影',
   ]),
 ];
 
