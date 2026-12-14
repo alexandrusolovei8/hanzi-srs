@@ -5,7 +5,8 @@ import type { Repositories, ReviewOverview } from '../../db/repositories/index.t
 import { BackupPanel, type ShareFile } from '../backup/BackupPanel.tsx';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 
-export type HomeTarget = 'review' | 'practice' | 'import' | 'restore' | 'merge' | 'settings';
+export type HomeTarget =
+  'review' | 'practice' | 'exercises' | 'import' | 'restore' | 'merge' | 'settings';
 
 interface Props {
   readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
@@ -191,6 +192,15 @@ export function HomeScreen({ repos, clock, timeZone, onNavigate, share }: Props)
           className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
         >
           Free practice
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate('exercises');
+          }}
+          className="min-h-14 touch-manipulation rounded-xl border-2 border-red-700 px-4 text-lg font-semibold text-red-700 dark:text-red-400"
+        >
+          Exam exercises
         </button>
         <button
           type="button"
