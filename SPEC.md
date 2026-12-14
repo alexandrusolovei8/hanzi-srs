@@ -362,8 +362,8 @@ It automates "Merge backup": the device stays the source of truth and works offl
 - **Not synced:** settings and other device-local `meta` (as with backups).
 - **Automatic sync** (`features/sync/autoSync.ts`), when the device is signed in: on app start, when it comes back
   from the background (at most every 5 minutes), and when home is shown again after a review or the Sync screen. It
-  runs only on the home screen, after the last rating is saved, never two at once. A line under the Sync button shows
-  "Synced HH:MM", "Offline: will sync later" or "Sync needs attention: open Sync" (signed out again, damaged server
+  runs only on the home screen, after the last rating is saved, never two at once. The compact Sync button on home shows
+  "Synced HH:MM", "Offline" or "Needs attention" (amber) (signed out again, damaged server
   copy, or words the merge would hide: never hidden without the user's confirmation on the Sync screen). A lost race
   with another device is silent (the next trigger catches up). Home reloads when a sync changed the data.
 - **Size:** the whole data set travels on each push (simple and reuses the tested merge); fine for personal use.

@@ -138,7 +138,7 @@ describe('App navigation', () => {
   it('has no Sync button when the build has no sync settings', async () => {
     renderApp(setupRepos());
     await home();
-    expect(screen.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Sync\b/ })).not.toBeInTheDocument();
   });
 
   it('opens Sync and returns home, connecting once per app', async () => {
@@ -162,7 +162,7 @@ describe('App navigation', () => {
     );
     const user = userEvent.setup();
     for (let visit = 0; visit < 2; visit++) {
-      await user.click(await screen.findByRole('button', { name: 'Sync' }));
+      await user.click(await screen.findByRole('button', { name: /^Sync\b/ }));
       expect(await screen.findByText('me@example.com')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: '‹ Home' }));
       expect(await home()).toBeInTheDocument();
@@ -217,6 +217,35 @@ describe('App navigation', () => {
     expect(copy).toMatchObject({ version: 2 });
   });
 
+  it('shows the sync status inside the Sync button, amber when it needs attention', async () => {
+    const ctx = setupRepos();
+    render(
+      <App
+        repos={ctx.repos}
+        clock={ctx.deps.clock}
+        timeZone="UTC"
+        persistStorage={() => Promise.resolve(true)}
+        syncConfig={{ url: 'https://x.supabase.co', publishableKey: 'k' }}
+        connectSync={() =>
+          Promise.resolve({
+            account: {
+              email: () => Promise.resolve('me@example.com'),
+              signIn: vi.fn(),
+              signOut: vi.fn(),
+            },
+            remote: {
+              pull: () =>
+                Promise.resolve({ ok: false as const, error: { kind: 'signed-out' as const } }),
+              push: vi.fn(),
+            },
+          })
+        }
+      />,
+    );
+    const button = await screen.findByRole('button', { name: /^Sync,? *Needs attention$/ });
+    expect(button).toHaveClass('border-amber-600');
+  });
+
   it('shows no sync status when this device is not signed in', async () => {
     const ctx = setupRepos();
     const pull = vi.fn();
@@ -240,11 +269,11 @@ describe('App navigation', () => {
         }
       />,
     );
-    expect(await screen.findByRole('button', { name: 'Sync' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Sync\b/ })).toBeInTheDocument();
     await waitFor(() => {
       expect(email).toHaveBeenCalled();
     });
-    expect(screen.queryByText(/Synced|Syncing|Offline|needs attention/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Synced|Syncing|Offline|Needs attention/)).not.toBeInTheDocument();
     expect(pull).not.toHaveBeenCalled();
   });
 
