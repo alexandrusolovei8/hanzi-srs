@@ -104,6 +104,15 @@ describe('eligibleCards', () => {
     }
   });
 
+  it('keeps a production card of a New word when requireRecognitionSeen is false', () => {
+    const { words, addWord, card } = fixture();
+    addWord('w1', '你好', 'hello');
+    const r = card('w1', 'recognition');
+    const p = card('w1', 'production');
+    expect(eligibleCards([r, p], words, { requireRecognitionSeen: false })).toEqual([r, p]);
+    expect(eligibleCards([p], words, { requireRecognitionSeen: false })).toEqual([p]);
+  });
+
   it('drops a production card without its recognition card, or whose word no longer qualifies', () => {
     const { words, addWord, card } = fixture();
     addWord('alone', '你好');

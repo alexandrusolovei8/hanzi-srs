@@ -21,8 +21,9 @@ export function createPracticeRepository(db: HanziDb) {
   return {
     /**
      * The eligible active cards of the given kind in the current topic (domain eligibleCards):
-     * recognition cards including New ones; production cards of words that can be produced and
-     * whose recognition card has left New. No sibling rule and no limit: practice has no effects.
+     * recognition cards including New ones; production cards of every word that can be produced,
+     * also before its recognition card was reviewed (writing can be practised on its own). No
+     * sibling rule and no limit: practice has no effects.
      */
     async load(kind: CardKind = 'recognition'): Promise<PracticeDeck> {
       return db.transaction('r', [db.decks, db.meta, db.words, db.cards], async () => {
@@ -34,7 +35,9 @@ export function createPracticeRepository(db: HanziDb) {
           db.cards.filter((c) => !isDeleted(c)).toArray(),
         ]);
         const wordById = new Map(words.map((w) => [w.id, w]));
-        const cards = eligibleCards(allCards, wordById).filter((c) => c.kind === kind);
+        const cards = eligibleCards(allCards, wordById, { requireRecognitionSeen: false }).filter(
+          (c) => c.kind === kind,
+        );
         const items = cards.flatMap((card) => {
           const word = wordById.get(card.wordId);
           return word ? [{ card, word }] : [];
