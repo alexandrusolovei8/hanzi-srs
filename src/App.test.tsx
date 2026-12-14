@@ -124,6 +124,15 @@ describe('App navigation', () => {
     expect(await screen.findByText('1 card due')).toBeInTheDocument(); // nothing changed
   });
 
+  it('opens the exam exercises and returns home', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Exam exercises' }));
+    expect(await screen.findByRole('heading', { name: 'Exercises' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /连线/ })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+  });
+
   it('opens Settings from home and returns home', async () => {
     // SPEC §5 Settings: "Settings screen, opened from home".
     const { user } = renderApp(setupRepos());

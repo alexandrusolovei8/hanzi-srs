@@ -21,6 +21,8 @@ const MergeScreen = lazy(() => import('./features/backup/MergeScreen.tsx'));
 const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
 const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen.tsx'));
 const LicensesScreen = lazy(() => import('./features/licenses/LicensesScreen.tsx'));
+// Carries pinyin-pro (shared chunk with the importer) for the pinyin above the exercises.
+const ExercisesScreen = lazy(() => import('./features/exercises/ExercisesScreen.tsx'));
 
 /** Home's targets, plus the licences screen (opened from Settings). */
 type Screen = 'home' | HomeTarget | 'licenses';
@@ -199,6 +201,7 @@ export function App({
             {screen === 'practice' && (
               <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
             )}
+            {screen === 'exercises' && <ExercisesScreen onHome={goHome} random={random} />}
           </SaveGate>
         )}
       </Suspense>
