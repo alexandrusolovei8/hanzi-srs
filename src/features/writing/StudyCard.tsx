@@ -1,6 +1,8 @@
 import type { ReviewItem } from '../../db/repositories/index.ts';
 import { isDrawable } from '../../domain/production.ts';
+import type { SpeechEnv } from '../../platform/speech.ts';
 import { DrawingCanvas } from './DrawingCanvas.tsx';
+import { ListenButton } from './ListenButton.tsx';
 import { StrokeOrderHint, type StrokeOrderHintProps } from './StrokeOrderHint.tsx';
 
 interface Props {
@@ -8,6 +10,8 @@ interface Props {
   readonly revealed: boolean;
   /** Injectable for tests (stroke data and animator); the real ones by default. */
   readonly strokeHint?: Omit<StrokeOrderHintProps, 'hanzi'> | undefined;
+  /** Injectable for tests: the browser's speech synthesis by default. */
+  readonly speech?: SpeechEnv | undefined;
 }
 
 /** Cell size and type size of the 田字格 hanzi, by number of characters (1–4). */
@@ -72,10 +76,13 @@ function HanziCells({
  * - production: pinyin and meaning with a canvas to write the hanzi, and an optional stroke-order
  *   hint (closed, it gives the answer away); "Show answer" shows the hanzi above the canvas, whose
  *   drawing stays as it is (locked). The drawing is never saved: the canvas is keyed by card, so
- *   the next card starts blank. A screen that can show the same card twice in a row must remount
+ *   the next card starts blank.
+ * "Listen" says the word with the device's Mandarin voice: on a production card at once (its
+ * pinyin is already on screen), on a recognition card only after "Show answer" (hearing the word
+ * would give the pinyin away). A screen that can show the same card twice in a row must remount
  *   StudyCard itself (give it a key per presentation).
  */
-export function StudyCard({ item, revealed, strokeHint }: Props) {
+export function StudyCard({ item, revealed, strokeHint, speech }: Props) {
   const { card, word } = item;
   const drawable = isDrawable(word);
 
@@ -94,6 +101,7 @@ export function StudyCard({ item, revealed, strokeHint }: Props) {
             </p>
           )}
           <p className={revealed ? 'text-lg text-ink-soft' : 'text-xl'}>{word.meaning}</p>
+          <ListenButton text={word.hanzi} speech={speech} />
         </div>
         {drawable && <StrokeOrderHint key={card.id} hanzi={word.hanzi} {...strokeHint} />}
         <DrawingCanvas key={card.id} characters={Array.from(word.hanzi).length} locked={revealed} />
@@ -116,6 +124,9 @@ export function StudyCard({ item, revealed, strokeHint }: Props) {
           ) : (
             <p className="text-xl text-ink-soft italic">No meaning yet</p>
           )}
+          <div className="flex justify-center">
+            <ListenButton text={word.hanzi} speech={speech} />
+          </div>
         </div>
       )}
       {revealed && drawable && <StrokeOrderHint hanzi={word.hanzi} {...strokeHint} />}
