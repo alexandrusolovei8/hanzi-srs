@@ -43,6 +43,12 @@ describe('MetaRepository', () => {
     await db.meta.put({ key: 'topic', value: 'deck-1' });
     expect(await repos.meta.get('topic')).toBeUndefined();
     await db.meta.put({ key: 'topic', value: { deckId: 'deck-1' } });
-    expect(await repos.meta.get('topic')).toEqual({ deckId: 'deck-1' });
+    expect(await repos.meta.get('topic')).toEqual({ deckId: 'deck-1' }); // earlier versions
+    for (const value of [{ deckIds: [] }, { deckIds: ['deck-1', ''] }, { deckIds: 'deck-1' }]) {
+      await db.meta.put({ key: 'topic', value });
+      expect(await repos.meta.get('topic')).toBeUndefined();
+    }
+    await db.meta.put({ key: 'topic', value: { deckIds: ['deck-1', 'deck-2'] } });
+    expect(await repos.meta.get('topic')).toEqual({ deckIds: ['deck-1', 'deck-2'] });
   });
 });

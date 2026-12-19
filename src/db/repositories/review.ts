@@ -19,7 +19,7 @@ import { reviewedToday, type ReviewedToday } from '../../domain/stats.ts';
 import type { HanziDb } from '../database.ts';
 import type { RepoError } from './errors.ts';
 import { createMetaRepository } from './meta.ts';
-import { readTopic } from './topic.ts';
+import { inTopic, readTopic } from './topic.ts';
 
 /** The card to show now, with the word it asks about. */
 export interface ReviewItem {
@@ -29,8 +29,8 @@ export interface ReviewItem {
 
 export interface ReviewState {
   readonly day: StudyDay;
-  /** The deck the queue is limited to; undefined for "All decks". */
-  readonly topic: Deck | undefined;
+  /** The decks the queue is limited to; empty for "All decks". */
+  readonly topic: readonly Deck[];
   readonly session: ReviewSession;
   readonly queue: ReviewQueue;
   /** The first card of the queue with its word; undefined when the queue is empty. */
@@ -41,8 +41,8 @@ export interface ReviewState {
 }
 
 export interface ReviewOverview {
-  /** The deck the queue is limited to; undefined for "All decks". */
-  readonly topic: Deck | undefined;
+  /** The decks the queue is limited to; empty for "All decks". */
+  readonly topic: readonly Deck[];
   readonly queue: ReviewQueue;
   readonly sessionInProgress: boolean;
   /** Home statistics: cards and ratings of the study day, across all decks. */
@@ -125,13 +125,11 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
     now: number,
     day: StudyDay,
     settings: QueueSettings,
-    topic: Deck | undefined,
+    topic: readonly Deck[],
     { pending, preferCardId }: ReviewReadOptions,
   ) {
     const [words, storedCards, storedLogs] = await Promise.all([
-      db.words
-        .filter((w) => !isDeleted(w) && (topic === undefined || w.deckId === topic.id))
-        .toArray(),
+      db.words.filter((w) => !isDeleted(w) && inTopic(topic, w.deckId)).toArray(),
       db.cards.filter((c) => !isDeleted(c)).toArray(),
       db.reviewLogs.where('reviewedAt').between(day.start, day.end, true, false).toArray(),
     ]);
@@ -211,7 +209,7 @@ export function createReviewRepository(db: HanziDb, deps: EntityDeps) {
         const study = await studySettings();
         const day = studyDay(now, { timeZone: defaultTimeZone, cutoffHour: study.cutoffHour });
         const stored = await meta.get('session');
-        // Read-only: a stale topic reads as "All decks" here and is cleared by the next load.
+        // Read-only: stale decks are skipped here and is cleared by the next load.
         const topic = await readTopic(db, { clearStale: false });
         const { queue, todayLogs, lookup } = await readQueue(
           now,

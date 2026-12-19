@@ -303,6 +303,10 @@ GitHub Pages; the round trip reuses the tested merge.
 - [ ] Manual check: laptop → desktop → iPhone round trip (export a backup on the iPhone first)
 - [x] Automatic sync on start, back from the background (≤ every 5 min) and after a review, with a status line on home
 
+### Topic with several decks
+
+- [x] Home topic panel with a checkbox per deck (plus "All decks"); stored as `{ deckIds }`, older `{ deckId }` still read; a deleted deck drops out of the selection and the rest stay
+
 ## Real use
 
 - [ ] Use the installed app daily on iPhone; run the pending manual checks (M2, M4) and log what breaks or is missing

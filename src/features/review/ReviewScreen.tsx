@@ -29,6 +29,7 @@ import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
 import type { SaveBarrier, SaveOutcome } from './saveBarrier.ts';
 import { TAP_GUARD_MS, UNDO_WINDOW_MS } from './timing.ts';
+import { topicLabel } from '../../ui/topic.ts';
 
 // ts-fsrs itself is only downloaded when the factory is first called (lazy chunk).
 const defaultSchedulerFactory = createTsFsrsSchedulerFactory();
@@ -608,9 +609,9 @@ export default function ReviewScreen({
         )}
       </ScreenHeader>
 
-      {state?.topic && (
+      {state && state.topic.length > 0 && (
         <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
-          Topic: {state.topic.name}
+          Topic: {topicLabel(state.topic)}
         </p>
       )}
 

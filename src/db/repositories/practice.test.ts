@@ -52,27 +52,27 @@ describe('PracticeRepository.load', () => {
   it('returns every recognition card of every deck with its word, New cards included', async () => {
     const { repos } = await appWithTwoDecks();
     const deck = await repos.practice.load();
-    expect(deck.topic).toBeUndefined();
+    expect(deck.topic).toEqual([]);
     expect(hanzi(deck)).toEqual(['一', '二', '米'].sort());
     for (const { card, word } of deck.items) expect(card.wordId).toBe(word.id);
   });
 
   it('is limited to the selected topic', async () => {
     const { repos, foodId } = await appWithTwoDecks();
-    unwrap(await repos.topic.set(foodId));
+    unwrap(await repos.topic.set([foodId]));
     const deck = await repos.practice.load();
-    expect(deck.topic?.name).toBe('Food');
+    expect(deck.topic.map((d) => d.name)).toEqual(['Food']);
     expect(hanzi(deck)).toEqual(['米']);
   });
 
   it('reads a deleted topic as all decks without writing anything', async () => {
     const { repos, foodId } = await appWithTwoDecks();
-    unwrap(await repos.topic.set(foodId));
+    unwrap(await repos.topic.set([foodId]));
     unwrap(await repos.decks.softDelete(foodId));
     const deck = await repos.practice.load();
-    expect(deck.topic).toBeUndefined();
+    expect(deck.topic).toEqual([]);
     expect(hanzi(deck)).toEqual(['一', '二'].sort());
-    expect(await repos.meta.get('topic')).toEqual({ deckId: foodId }); // read-only
+    expect(await repos.meta.get('topic')).toEqual({ deckIds: [foodId] }); // read-only
   });
 
   it('skips deleted words, deleted cards, other kinds and orphan cards', async () => {

@@ -97,7 +97,7 @@ describe('ReviewScreen — one card', () => {
     view.unmount();
 
     const [deck] = await repos.decks.list();
-    unwrap(await repos.topic.set(deck?.id));
+    unwrap(await repos.topic.set(deck ? [deck.id] : []));
     renderScreen(repos, deps.clock);
     expect(await screen.findByText('Topic: HSK 1')).toBeInTheDocument();
   });

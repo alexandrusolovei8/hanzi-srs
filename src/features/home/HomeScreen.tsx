@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
@@ -6,6 +6,7 @@ import { BackupShortcut } from '../backup/BackupShortcut.tsx';
 import { BIG_BUTTON } from '../../ui/grades.ts';
 import { menuStatus, MENU_ROW, MENU_ROW_ATTENTION } from '../../ui/menu.ts';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
+import { topicLabel } from '../../ui/topic.ts';
 
 export type HomeTarget =
   'review' | 'practice' | 'exercises' | 'import' | 'backup' | 'sync' | 'settings';
@@ -43,7 +44,7 @@ interface HomeData {
 }
 
 /**
- * Start screen: the topic (one deck or all), what is due, the ways into review, practice, import,
+ * Start screen: the topic (any decks, or all), what is due, the ways into review, practice, import,
  * backup and settings. The due counts
  * are recomputed every time the screen is shown (it remounts on navigation) and when the app comes
  * back to the foreground (an installed PWA can stay open across the day cutoff).
@@ -57,16 +58,16 @@ export function HomeScreen({
   syncStatus = '',
   syncAttention = false,
 }: Props) {
-  const topicId = useId();
   const [data, setData] = useState<HomeData>();
   const [failed, setFailed] = useState(false);
   const [topicError, setTopicError] = useState(false);
   /**
-   * The topic just picked, shown until a refresh brings the saved one (the select must not snap
-   * back to the old value while saving). Cleared by the first refresh after the save finished.
+   * The deck ids just picked (empty for "All decks"), shown until a refresh brings the saved topic
+   * (the checkboxes must not snap back while saving). Cleared by the first refresh after every
+   * pending save finished; a counter, since quick taps can overlap.
    */
-  const [chosenTopic, setChosenTopic] = useState<string>();
-  const savingTopicRef = useRef(false);
+  const [chosenTopic, setChosenTopic] = useState<readonly string[]>();
+  const savingTopicRef = useRef(0);
   /** Bumped by "Try again" and by a topic change to run the effect again. */
   const [attempt, setAttempt] = useState(0);
 
@@ -78,7 +79,7 @@ export function HomeScreen({
           if (!active) return;
           setData({ overview, decks });
           setFailed(false);
-          if (!savingTopicRef.current) setChosenTopic(undefined);
+          if (savingTopicRef.current === 0) setChosenTopic(undefined);
         },
         () => {
           if (active) setFailed(true);
@@ -99,19 +100,31 @@ export function HomeScreen({
   const overview = data?.overview;
   const counts = overview?.queue.counts;
 
-  async function changeTopic(deckId: string) {
+  /** The deck ids shown as selected: the pending choice, else the saved topic. */
+  const selected: readonly string[] = chosenTopic ?? overview?.topic.map((d) => d.id) ?? [];
+
+  async function changeTopic(deckIds: readonly string[]) {
+    // Every deck ticked one by one is "All decks", so decks imported later are included too.
+    const all = data !== undefined && data.decks.every((d) => deckIds.includes(d.id));
+    const next = all ? [] : deckIds;
     setTopicError(false);
-    setChosenTopic(deckId);
-    savingTopicRef.current = true;
+    setChosenTopic(next);
+    savingTopicRef.current += 1;
     try {
-      // A deck deleted meanwhile is refused (not-found); the refresh below then shows "All decks".
-      const result = await repos.topic.set(deckId === '' ? undefined : deckId);
+      // A deck deleted meanwhile is refused (not-found); the refresh below then shows the saved topic.
+      const result = await repos.topic.set(next);
       if (!result.ok && result.error.kind !== 'not-found') setTopicError(true);
     } catch {
       setTopicError(true);
     }
-    savingTopicRef.current = false;
+    savingTopicRef.current -= 1;
     setAttempt((n) => n + 1);
+  }
+
+  function toggleDeck(deckId: string) {
+    void changeTopic(
+      selected.includes(deckId) ? selected.filter((id) => id !== deckId) : [...selected, deckId],
+    );
   }
 
   const menuItem = (target: HomeTarget, label: string) => (
@@ -153,25 +166,46 @@ export function HomeScreen({
       </header>
 
       {data && data.decks.length > 0 && (
-        <div className="flex items-center gap-3">
-          <label htmlFor={topicId} className="font-semibold">
-            Topic
-          </label>
-          {/* text-base (16 px): iOS Safari zooms into smaller form controls on focus. */}
-          <select
-            id={topicId}
-            value={chosenTopic ?? data.overview.topic?.id ?? ''}
-            onChange={(e) => void changeTopic(e.target.value)}
-            className="min-h-11 min-w-0 flex-1 touch-manipulation rounded-lg border border-grid-strong bg-paper-raised px-3 text-base"
-          >
-            <option value="">All decks</option>
+        <details className="group rounded-lg border border-grid-strong bg-paper-raised">
+          <summary className="flex min-h-11 cursor-pointer touch-manipulation list-none items-center gap-3 px-3 [&::-webkit-details-marker]:hidden">
+            <span className="font-semibold">Topic</span>
+            <span className="min-w-0 flex-1 truncate">
+              {topicLabel(data.decks.filter((d) => selected.includes(d.id)))}
+            </span>
+            <span aria-hidden="true" className="text-grid-strong group-open:rotate-90">
+              ›
+            </span>
+          </summary>
+          <fieldset className="border-t border-grid px-3 pb-2">
+            <legend className="sr-only">Decks to study</legend>
+            {/* text-base (16 px) rows ≥ 44 px: comfortable taps on iPhone. */}
+            <label className="flex min-h-11 touch-manipulation items-center gap-3 text-base">
+              <input
+                type="checkbox"
+                checked={selected.length === 0}
+                onChange={() => void changeTopic([])}
+                className="size-5 accent-pen"
+              />
+              All decks
+            </label>
             {data.decks.map((deck) => (
-              <option key={deck.id} value={deck.id}>
-                {deck.name}
-              </option>
+              <label
+                key={deck.id}
+                className="flex min-h-11 touch-manipulation items-center gap-3 text-base"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(deck.id)}
+                  onChange={() => {
+                    toggleDeck(deck.id);
+                  }}
+                  className="size-5 accent-pen"
+                />
+                <span className="min-w-0 truncate">{deck.name}</span>
+              </label>
             ))}
-          </select>
-        </div>
+          </fieldset>
+        </details>
       )}
       {topicError && (
         <p role="alert" className="-mt-4 text-pen">

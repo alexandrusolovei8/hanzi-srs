@@ -114,7 +114,9 @@ pendientes) y "3 new · 2 learning · 7 to review" (nuevas · en aprendizaje · 
 de **Reviewed today: …** (repasado hoy).
 
 **Topic** (tema), encima de los contadores cuando ya tienes mazos, te permite estudiar
-**All decks** (todos los mazos) o solo uno. El repaso y la práctica libre lo siguen.
+**All decks** (todos los mazos) o los mazos que quieras: tócalo y marca o desmarca cada mazo. Si
+desmarcas el último, o marcas todos, vuelve a **All decks**. El repaso y la práctica libre lo
+siguen.
 
 Toca **Start review** (empezar repaso), o **Continue review** (continuar) si dejaste una sesión a
 medias.
