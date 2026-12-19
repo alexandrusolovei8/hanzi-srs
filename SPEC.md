@@ -20,7 +20,7 @@
 | Review (FSRS) | `ts-fsrs` scheduling. Ratings Again/Hard/Good/Easy. Every review appends a `ReviewLog`.                                                    |
 | Card kinds    | `recognition`: hanzi → meaning + pinyin. `production`: pinyin + meaning → write hanzi by hand, reveal, self-assess (no Hanzi Writer).      |
 | Free practice | Practice outside the schedule, no consequences (no FSRS, no ReviewLog). Stroke-order checking: future version.                             |
-| Topic         | A topic is a deck. Home selects all decks or one; review and free practice follow it.                                                      |
+| Topic         | A topic is one or more decks. Home selects all decks or any of them; review and practice follow it.                                        |
 | Backup        | Export/import full JSON backup with `schemaVersion`. Periodic reminder. Import can merge with existing data.                               |
 | Stats         | Due today, reviewed today (M4b, §5 "Statistics"); streak (days) later.                                                                     |
 | Settings      | Desired retention, new cards per day, maximum reviews per day, day cutoff hour (M4b, §5 "Settings"). Device-local.                         |
@@ -82,8 +82,9 @@ recognition card has left New — so the daily workload does not jump, but the "
   `data/strokes/` (Arphic PL, unmodified, licence next to it), cached by the service worker on first use; startup
   requests the characters of every word so the hint works offline.
 
-**Topic.** Device-local selection in `meta` (`topic: { deckId }`, absent = all decks), not in backups. A deck that no longer
-exists reads as "all decks" and the selection is forgotten. The queue is limited to the topic's words; the new-card limit
+**Topic.** Device-local selection in `meta` (`topic: { deckIds }`, absent = all decks; the single-deck `{ deckId }` of
+earlier versions is still read), not in backups. Ticking every deck saves "all decks", so later decks join it. A deck that
+no longer exists is left out and forgotten; when none is left the topic reads as "all decks". The queue is limited to the topic's words; the new-card limit
 stays global across topics.
 
 **Free practice.** First choose a mode: Recognition (every recognition card of the topic, New included) or Writing (production

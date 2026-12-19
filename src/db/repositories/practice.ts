@@ -4,11 +4,11 @@ import { isDeleted } from '../../domain/entity.ts';
 import { eligibleCards } from '../../domain/production.ts';
 import type { HanziDb } from '../database.ts';
 import type { ReviewItem } from './review.ts';
-import { readTopic } from './topic.ts';
+import { inTopic, readTopic } from './topic.ts';
 
 export interface PracticeDeck {
-  /** The deck practice is limited to; undefined for "All decks". */
-  readonly topic: Deck | undefined;
+  /** The decks practice is limited to; empty for "All decks". */
+  readonly topic: readonly Deck[];
   /** Every practisable card of the topic with its word, in no particular order. */
   readonly items: readonly ReviewItem[];
 }
@@ -29,9 +29,7 @@ export function createPracticeRepository(db: HanziDb) {
       return db.transaction('r', [db.decks, db.meta, db.words, db.cards], async () => {
         const topic = await readTopic(db, { clearStale: false });
         const [words, allCards] = await Promise.all([
-          db.words
-            .filter((w) => !isDeleted(w) && (topic === undefined || w.deckId === topic.id))
-            .toArray(),
+          db.words.filter((w) => !isDeleted(w) && inTopic(topic, w.deckId)).toArray(),
           db.cards.filter((c) => !isDeleted(c)).toArray(),
         ]);
         const wordById = new Map(words.map((w) => [w.id, w]));

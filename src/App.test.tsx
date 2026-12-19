@@ -438,7 +438,8 @@ describe('App review flow', () => {
     const { user } = renderApp(ctx);
     expect(await screen.findByText('2 cards due')).toBeInTheDocument();
 
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Topic' }), 'Food');
+    await user.click(await screen.findByText('Topic'));
+    await user.click(screen.getByRole('checkbox', { name: 'Food' }));
     expect(await screen.findByText('1 card due')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start review' }));
     expect(await screen.findByText('Topic: Food')).toBeInTheDocument();

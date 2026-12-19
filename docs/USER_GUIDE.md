@@ -99,8 +99,9 @@ Importing the same file twice does not create duplicates.
 On the home screen you see what is waiting for you today, for example **12 cards due** and
 "3 new · 2 learning · 7 to review", plus **Reviewed today: …**.
 
-**Topic** (above the counts, once you have decks) lets you study **All decks** or just one deck.
-Review and free practice follow it.
+**Topic** (above the counts, once you have decks) lets you study **All decks** or any decks you
+pick: tap it and tick or untick each deck. Unticking the last one, or ticking them all, goes back to
+**All decks**. Review and free practice follow it.
 
 Tap **Start review** (or **Continue review** if you left a session halfway).
 

@@ -178,7 +178,7 @@ describe('PracticeScreen — recognition', () => {
         updateChanged: false,
       }),
     );
-    unwrap(await ctx.repos.topic.set(food.deckId));
+    unwrap(await ctx.repos.topic.set([food.deckId]));
     const { user } = renderScreen(ctx.repos);
     expect(await screen.findByText('Topic: Food')).toBeInTheDocument();
     await start(user);

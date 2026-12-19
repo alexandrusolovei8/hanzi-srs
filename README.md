@@ -43,7 +43,7 @@ Everything below is implemented, tested and deployed.
   yourself. Drawings are never stored.
 - **Free practice** — random batches of 20 cards from the current topic, in recognition or writing
   mode, outside the schedule: nothing is saved.
-- **Topics** — choose one deck or all decks on the home screen; review and practice follow it.
+- **Topics** — choose any decks (or all of them) on the home screen; review and practice follow it.
 - **Settings** — desired retention, new cards per day, maximum reviews per day and day cutoff hour,
   stored on the device.
 - **Undo** — after each rating, a 5-second "Undo" window; the rating is saved when it closes.

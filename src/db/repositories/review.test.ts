@@ -368,7 +368,7 @@ describe('ReviewRepository — production cards (M5)', () => {
   });
 });
 
-describe('ReviewRepository — topic (one deck or all decks)', () => {
+describe('ReviewRepository — topic (some decks or all decks)', () => {
   /** Two decks: HSK 1 with 一 二 三, Food with 米 面. */
   async function appWithTwoDecks() {
     const app = openApp();
@@ -399,12 +399,12 @@ describe('ReviewRepository — topic (one deck or all decks)', () => {
   it('queues every deck by default and only the selected deck once a topic is chosen', async () => {
     const app = await appWithTwoDecks();
     const all = await app.repos.review.load(TZ);
-    expect(all.topic).toBeUndefined();
+    expect(all.topic).toEqual([]);
     expect(all.queue.counts.new).toBe(5);
 
-    unwrap(await app.repos.topic.set(app.foodId));
+    unwrap(await app.repos.topic.set([app.foodId]));
     const food = await app.repos.review.load(TZ);
-    expect(food.topic?.name).toBe('Food');
+    expect(food.topic.map((d) => d.name)).toEqual(['Food']);
     expect(
       (
         await hanziOf(
@@ -416,8 +416,30 @@ describe('ReviewRepository — topic (one deck or all decks)', () => {
     expect(food.current?.word.deckId).toBe(app.foodId);
 
     const overview = await app.repos.review.peek(TZ);
-    expect(overview.topic?.id).toBe(app.foodId);
+    expect(overview.topic.map((d) => d.id)).toEqual([app.foodId]);
     expect(overview.queue.counts).toEqual({ learning: 0, review: 0, new: 2 });
+  });
+
+  it('queues the words of every selected deck when the topic has several', async () => {
+    const app = await appWithTwoDecks();
+    const colours = unwrap(
+      await app.repos.imports.commit({ kind: 'new', name: 'Colours' }, ['红'].map(candidate), {
+        updateChanged: false,
+      }),
+    );
+    unwrap(await app.repos.topic.set([app.foodId, colours.deckId]));
+
+    const state = await app.repos.review.load(TZ);
+    expect(state.topic.map((d) => d.name)).toEqual(['Food', 'Colours']);
+    expect(
+      (
+        await hanziOf(
+          app,
+          state.queue.cards.map((c) => c.id),
+        )
+      ).sort(),
+    ).toEqual(['米', '面', '红'].sort());
+    expect((await app.repos.review.peek(TZ)).queue.counts.new).toBe(3);
   });
 
   it('keeps the new card limit global: switching topics does not unlock more new cards', async () => {
@@ -425,30 +447,30 @@ describe('ReviewRepository — topic (one deck or all decks)', () => {
     const fsrs = await scheduler();
     const settings = { ...DEFAULT_QUEUE_SETTINGS, newPerDay: 3 };
 
-    unwrap(await app.repos.topic.set(app.hskId));
+    unwrap(await app.repos.topic.set([app.hskId]));
     const hsk = await app.repos.review.load(TZ, settings);
     expect(hsk.queue.counts.new).toBe(3);
     for (const card of hsk.queue.cards.slice(0, 2)) {
       unwrap(await app.repos.review.rate(fsrs, card.id, Grade.Easy, 1000));
     }
 
-    unwrap(await app.repos.topic.set(app.foodId));
+    unwrap(await app.repos.topic.set([app.foodId]));
     expect((await app.repos.review.load(TZ, settings)).queue.counts.new).toBe(1); // 3 − 2 used
     expect((await app.repos.review.peek(TZ, settings)).queue.counts.new).toBe(1);
   });
 
   it('falls back to all decks when the selected deck was deleted (peek reads, load forgets)', async () => {
     const app = await appWithTwoDecks();
-    unwrap(await app.repos.topic.set(app.foodId));
+    unwrap(await app.repos.topic.set([app.foodId]));
     unwrap(await app.repos.decks.softDelete(app.foodId));
 
     const overview = await app.repos.review.peek(TZ);
-    expect(overview.topic).toBeUndefined();
+    expect(overview.topic).toEqual([]);
     expect(overview.queue.counts.new).toBe(3); // HSK 1 only: Food's words are deleted
-    expect(await app.repos.meta.get('topic')).toEqual({ deckId: app.foodId }); // read-only
+    expect(await app.repos.meta.get('topic')).toEqual({ deckIds: [app.foodId] }); // read-only
 
     const state = await app.repos.review.load(TZ);
-    expect(state.topic).toBeUndefined();
+    expect(state.topic).toEqual([]);
     expect(state.queue.counts.new).toBe(3);
     expect(await app.repos.meta.get('topic')).toBeUndefined();
   });
@@ -574,7 +596,7 @@ describe('ReviewRepository — stored study settings (SPEC §5 "Settings")', () 
     );
     unwrap(await app.repos.settings.save(input({ maxReviewsPerDay: 1 })));
 
-    unwrap(await app.repos.topic.set(food.deckId));
+    unwrap(await app.repos.topic.set([food.deckId]));
     const state = await app.repos.review.load(TZ);
     expect(state.queue.counts.review).toBe(0);
     expect(state.queue.reviewLimitReached).toBe(1);
@@ -688,7 +710,7 @@ describe('ReviewRepository.peek — reviewed today (SPEC §5 "Statistics")', () 
     const [first] = recognition;
     unwrap(await app.repos.review.rate(s, first?.id ?? '', Grade.Good, 1));
 
-    unwrap(await app.repos.topic.set(food.deckId));
+    unwrap(await app.repos.topic.set([food.deckId]));
     expect((await app.repos.review.peek(TZ)).reviewedToday).toEqual({ cards: 2, ratings: 3 });
 
     app.deps.clock.advance(DAY_MS); // a new study day

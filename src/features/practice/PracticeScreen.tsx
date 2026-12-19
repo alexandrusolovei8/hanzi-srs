@@ -14,6 +14,7 @@ import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
+import { topicLabel } from '../../ui/topic.ts';
 
 export interface PracticeScreenProps {
   readonly practice: Repositories['practice'];
@@ -148,9 +149,9 @@ export default function PracticeScreen({
         )}
       </ScreenHeader>
 
-      {topic && (
+      {topic && topic.length > 0 && (
         <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
-          Topic: {topic.name}
+          Topic: {topicLabel(topic)}
         </p>
       )}
 

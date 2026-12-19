@@ -1,50 +1,69 @@
 import type { Deck } from '../../domain/deck.ts';
 import { isDeleted } from '../../domain/entity.ts';
+import { topicDeckIds } from '../../domain/meta.ts';
 import { err, ok, type Result } from '../../domain/result.ts';
 import type { HanziDb } from '../database.ts';
 import type { RepoError } from './errors.ts';
 import { createMetaRepository } from './meta.ts';
 
 /**
- * The selected topic, resolved against the decks: a deck that no longer exists (deleted, or gone
- * after restoring a backup) reads as "All decks" (undefined). With `clearStale` the stale
- * selection is also removed, so a deck that comes back later (e.g. restoring an older backup)
- * does not silently become the topic again. Must run inside a transaction over decks + meta
- * (read-write when clearing), or opens its own.
+ * The selected topic, resolved against the decks: the selected decks that still exist, in the
+ * order they were stored; an empty list means "All decks". Decks that no longer exist (deleted, or
+ * gone after restoring a backup) are skipped, so a topic whose decks are all gone reads as "All
+ * decks". With `clearStale` the stale ids are also removed from the stored selection, so a deck
+ * that comes back later (e.g. restoring an older backup) does not silently rejoin the topic. Must
+ * run inside a transaction over decks + meta (read-write when clearing), or opens its own.
  */
 export async function readTopic(
   db: HanziDb,
   { clearStale }: { readonly clearStale: boolean },
-): Promise<Deck | undefined> {
+): Promise<readonly Deck[]> {
   const meta = createMetaRepository(db);
   const stored = await meta.get('topic');
-  if (!stored) return undefined;
-  const deck = await db.decks.get(stored.deckId);
-  if (deck && !isDeleted(deck)) return deck;
-  if (clearStale) await meta.remove('topic');
-  return undefined;
+  if (!stored) return [];
+  const ids = topicDeckIds(stored);
+  const found = await db.decks.bulkGet([...ids]);
+  const decks = found.filter((d): d is Deck => d !== undefined && !isDeleted(d));
+  if (clearStale && decks.length < ids.length) {
+    if (decks.length === 0) await meta.remove('topic');
+    else await meta.set('topic', { deckIds: decks.map((d) => d.id) });
+  }
+  return decks;
 }
 
-/** Device-local topic selection (SPEC §3: a topic is a deck). Not part of backups. */
+/** True when the word's deck is in the topic (an empty topic means "All decks"). */
+export function inTopic(topic: readonly Deck[], deckId: string): boolean {
+  return topic.length === 0 || topic.some((d) => d.id === deckId);
+}
+
+/** Device-local topic selection (SPEC §3: a topic is one or more decks). Not part of backups. */
 export function createTopicRepository(db: HanziDb) {
   const meta = createMetaRepository(db);
 
   return {
-    /** The selected deck, or undefined for "All decks" (also when the deck no longer exists). */
-    get(): Promise<Deck | undefined> {
+    /** The selected decks; empty for "All decks" (also when none of them exists any more). */
+    get(): Promise<readonly Deck[]> {
       return db.transaction('rw', [db.decks, db.meta], () => readTopic(db, { clearStale: true }));
     },
 
-    /** Selects a deck, or "All decks" with undefined. Fails with not-found for a missing deck. */
-    async set(deckId: string | undefined): Promise<Result<void, RepoError>> {
+    /**
+     * Selects these decks; an empty list selects "All decks". Duplicates are ignored. Fails with
+     * not-found (and keeps the current topic) when any of the decks is missing or deleted.
+     */
+    async set(deckIds: readonly string[]): Promise<Result<void, RepoError>> {
       return db.transaction('rw', [db.decks, db.meta], async () => {
-        if (deckId === undefined) {
+        const unique = [...new Set(deckIds)];
+        if (unique.length === 0) {
           await meta.remove('topic');
           return ok(undefined);
         }
-        const deck = await db.decks.get(deckId);
-        if (!deck || isDeleted(deck)) return err({ kind: 'not-found', id: deckId });
-        await meta.set('topic', { deckId });
+        const found = await db.decks.bulkGet(unique);
+        const missing = unique.find((_id, i) => {
+          const deck = found[i];
+          return !deck || isDeleted(deck);
+        });
+        if (missing !== undefined) return err({ kind: 'not-found', id: missing });
+        await meta.set('topic', { deckIds: unique });
         return ok(undefined);
       });
     },

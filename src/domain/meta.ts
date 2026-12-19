@@ -10,10 +10,24 @@ export interface ReviewSession {
   readonly startedAt: number;
 }
 
-/** The topic (deck) the user studies; absent means "All decks". */
+/** The decks the user studies (one or more); absent means "All decks". */
 export interface TopicSelection {
+  readonly deckIds: readonly string[];
+}
+
+/** How a single-deck topic was stored before several decks could be selected. */
+export interface LegacyTopicSelection {
   readonly deckId: string;
 }
+
+export type StoredTopic = TopicSelection | LegacyTopicSelection;
+
+/** The deck ids of a stored topic, whichever shape it was saved in. */
+export function topicDeckIds(stored: StoredTopic): readonly string[] {
+  return 'deckIds' in stored ? stored.deckIds : [stored.deckId];
+}
+
+const isDeckId = (v: unknown): v is string => typeof v === 'string' && v !== '';
 
 /**
  * All data as it was just before the last merge (SPEC §5 "Merge"), for "Undo merge". `backup` is a
@@ -34,7 +48,7 @@ export interface MetaValues {
   readonly lastExportAt: number;
   /** When this device last finished a cloud sync (epoch ms). */
   readonly lastSyncAt: number;
-  readonly topic: TopicSelection;
+  readonly topic: StoredTopic;
   readonly preMerge: PreMergeSnapshot;
   /** Study settings as stored; read field by field with readStoredSettings (SPEC §5 "Settings"). */
   readonly settings: Readonly<Record<string, unknown>>;
@@ -62,8 +76,11 @@ export const META_GUARDS: { readonly [K in MetaKey]: (value: unknown) => value i
     session: (v): v is ReviewSession => isRecord(v) && isTimestamp(v.startedAt),
     lastExportAt: isTimestamp,
     lastSyncAt: isTimestamp,
-    topic: (v): v is TopicSelection =>
-      isRecord(v) && typeof v.deckId === 'string' && v.deckId !== '',
+    topic: (v): v is StoredTopic =>
+      isRecord(v) &&
+      (Array.isArray(v.deckIds)
+        ? v.deckIds.length > 0 && v.deckIds.every(isDeckId)
+        : isDeckId(v.deckId)),
     settings: (v): v is Readonly<Record<string, unknown>> => isRecord(v),
     preMerge: (v): v is PreMergeSnapshot =>
       isRecord(v) && isTimestamp(v.takenAt) && isRecord(v.backup) && isFingerprint(v.after),
