@@ -246,9 +246,8 @@ calls and reloads once the screen is gone; the card and the finished state are r
 
 Deferred from the same reviews:
 
-- [ ] The ts-fsrs scheduler is rebuilt after every rating: `setShown(undefined)` makes `desiredRetention` undefined
-      for a moment, so the effect runs the factory again; one failed rebuild sets "scheduler could not be loaded" for
-      the rest of the session. Keep the last known retention.
+- [x] The ts-fsrs scheduler was rebuilt after every rating: the current card now stays while the next one loads
+      (2026-12-24)
 - [ ] Focus is lost after rating (the grade group disappears) and after Undo (the button disappears): keyboard and
       VoiceOver users start again from the top. Move the focus to a stable place (the card or "Show answer").
 - [ ] A "changed elsewhere" save refused by the timed save reloads the queue and hides an answer already revealed on
@@ -336,6 +335,9 @@ deployed PWA. Still pending: the real-use trial above, and the two dependency it
 ## Portfolio
 
 - [ ] Present the project as a portfolio piece
+- [x] One-tap HSK 1 demo deck, next-interval previews, keyboard shortcuts, Words & decks and Statistics screens,
+      theme switcher, design tokens everywhere (2026-12-24)
+- [ ] Manual check of these on an iPhone and a desktop browser, light and dark
 
 ## Future version
 
@@ -361,7 +363,7 @@ deployed PWA. Still pending: the real-use trial above, and the two dependency it
 
 ## M6 — Stats & persistence polish _(optional)_
 
-- [ ] Due today, reviewed today, streak (timezone-aware day boundary)
+- [x] Due today, reviewed today, streak (timezone-aware day boundary)
 - [ ] `navigator.storage.persist()`; backup reminder every N days; onboarding note on iOS storage
 
 **Acceptance:** streak tests across midnight/timezones; manual check on iPhone.

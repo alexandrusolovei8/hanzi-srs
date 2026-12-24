@@ -22,14 +22,16 @@
 | Free practice | Practice outside the schedule, no consequences (no FSRS, no ReviewLog). Stroke-order checking: future version.                             |
 | Topic         | A topic is one or more decks. Home selects all decks or any of them; review and practice follow it.                                        |
 | Backup        | Export/import full JSON backup with `schemaVersion`. Periodic reminder. Import can merge with existing data.                               |
-| Stats         | Due today, reviewed today (M4b, §5 "Statistics"); streak (days) later.                                                                     |
+| Stats         | Due and reviewed today on home; a Statistics screen with streaks, activity, forecast, retention and weak words (§5 "Statistics").          |
 | Settings      | Desired retention, new cards per day, maximum reviews per day, day cutoff hour (M4b, §5 "Settings"). Device-local.                         |
 | Undo          | Undo the last rating within a few seconds; the rating is saved only when the window closes (M4b, §5 "Review session").                     |
-| Theme         | Light / dark.                                                                                                                              |
+| Theme         | Light / dark / system, chosen in Settings; device-local.                                                                                   |
+| Words & decks | Browse and search words by deck, edit hanzi, pinyin and meaning, delete words and decks (soft delete).                                     |
+| Demo deck     | 20 HSK 1 words written for the app, added in one tap from the empty home screen, Import or Settings. Adding it twice changes nothing.      |
 
 Future version: CC-CEDICT dictionary (§6) and Hanzi Writer (stroke-checked production cards and stroke-order practice).
 
-Out of scope (later phases): TTS audio, tone drills, photo → words, cross-device sync, AI tutor agent, push notifications.
+Out of scope (later phases): tone drills, photo → words, AI tutor agent, push notifications.
 
 ## 4. Stack
 
@@ -37,8 +39,9 @@ React 19 · TypeScript (strict) · Vite · vite-plugin-pwa · Dexie 4 · ts-fsrs
 Exact versions pinned in M0 (`npm view <pkg> version`). hanzi-writer arrives with the future version.
 
 Not used (decided in M4a, revisit if needed): **dexie-react-hooks** — screens reload from the repositories after each write
-(the review session lives in the database, so `review.load()` after every rating is enough); **react-router** — four screens
-switched by a state value in `App`, and GitHub Pages has no SPA fallback for deep links anyway.
+(the review session lives in the database, so `review.load()` after every rating is enough); **react-router** — screens
+switched by a state value in `App` and recorded in the browser history (so back returns, not leaves), and GitHub Pages
+has no SPA fallback for deep links anyway.
 
 ## 5. Data model
 
@@ -201,10 +204,19 @@ Home shows, for the current study day:
   duplicates deactivated by a merge count once) and ratings given, across all decks, e.g.
   "Reviewed today: 12 cards · 15 ratings (all decks)". Computed in `domain/` from today's ReviewLogs plus the pending
   rating, if any (home reads them after the pending save settles, see "Review session").
-- **Weak words** (`domain/weakWords.ts`, used by the deck MCP server, not shown in the app yet): words with an
+- **Weak words** (`domain/weakWords.ts`, used by the Statistics screen and the deck MCP server): words with an
   "Again" rating in a time window or any lapse, ranked by "Again" ratings, then lapses, then ratings, then hanzi.
   Logs reach their word through a lookup that includes inactive cards, and lapses are taken per word and kind
   (`cardGroupKey`, the highest among duplicates), so merged duplicates count once.
+
+The **Statistics** screen (`domain/stats.ts`) shows, over all decks:
+
+- **Streak**: consecutive study days with at least one rating. The current streak stays alive until a whole study day
+  passes without one; the best streak is over all history.
+- **Activity**: ratings per study day for the last 12 weeks, as a heatmap with a table alternative.
+- **Forecast**: cards due on each of the next 7 study days (overdue cards count today; new cards are not included).
+- **Retention**: share of ratings other than "Again" on cards in the Review state, over the last 30 days.
+- **Weak words**: the ranking above.
 
 **Deck MCP server** (`mcp/`, Node, not part of the PWA): a file bridge with no network link to the app. It reads
 the newest backup from a data folder (`backups/`), using the same limits, migrations and validation as Restore. It
