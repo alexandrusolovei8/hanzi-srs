@@ -99,7 +99,7 @@ export function MatchTask({ item: board, random, onDone }: TaskProps<readonly Vo
           onClick={() => {
             onDone(board.length - missed.size, board.length);
           }}
-          className={`${BIG_BUTTON} mt-auto bg-red-700`}
+          className={`${BIG_BUTTON} mt-auto bg-primary`}
         >
           Next
         </button>

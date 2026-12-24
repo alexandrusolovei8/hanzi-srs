@@ -26,6 +26,7 @@ import type {
 } from '../../db/repositories/index.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
+import { SealStamp } from '../../ui/SealStamp.tsx';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
@@ -660,9 +661,9 @@ export default function ReviewScreen({
             className="flex gap-3 text-sm font-semibold tabular-nums"
             aria-label={`${String(counts.new)} new, ${String(counts.learning)} learning, ${String(counts.review)} to review`}
           >
-            <span className="text-sky-700 dark:text-sky-400">{counts.new}</span>
-            <span className="text-red-700 dark:text-red-400">{counts.learning}</span>
-            <span className="text-green-700 dark:text-green-400">{counts.review}</span>
+            <span className="text-indigo">{counts.new}</span>
+            <span className="text-pen">{counts.learning}</span>
+            <span className="text-jade">{counts.review}</span>
           </p>
         )}
       </ScreenHeader>
@@ -684,9 +685,7 @@ export default function ReviewScreen({
       )}
 
       {state && state.topic.length > 0 && (
-        <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
-          Topic: {topicLabel(state.topic)}
-        </p>
+        <p className="-mt-2 truncate text-sm text-ink-soft">Topic: {topicLabel(state.topic)}</p>
       )}
 
       <p role="status" aria-live="polite" className="sr-only">
@@ -694,19 +693,19 @@ export default function ReviewScreen({
       </p>
 
       {schedulerFailed && (
-        <p role="alert" className="rounded-lg border-2 border-red-700 p-3">
+        <p role="alert" className="rounded-lg border-2 border-pen p-3">
           The scheduler could not be loaded. Check your connection and reopen the app.
         </p>
       )}
       {error && (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 p-3">
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-pen p-3">
           <p>{error}</p>
           {pending?.status === 'failed' && !confirmDiscard && (
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={retrySave}
-                className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+                className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
               >
                 Try again
               </button>
@@ -716,7 +715,7 @@ export default function ReviewScreen({
                 onClick={() => {
                   setConfirmDiscard(true);
                 }}
-                className="min-h-11 touch-manipulation rounded-lg border border-red-700 font-medium text-red-700 dark:text-red-400"
+                className="min-h-11 touch-manipulation rounded-lg border border-pen font-medium text-pen"
               >
                 Discard rating
               </button>
@@ -734,14 +733,14 @@ export default function ReviewScreen({
                   onClick={() => {
                     setConfirmDiscard(false);
                   }}
-                  className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+                  className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
                 >
                   Keep rating
                 </button>
                 <button
                   type="button"
                   onClick={handleDiscard}
-                  className="min-h-11 touch-manipulation rounded-lg bg-red-700 font-medium text-white"
+                  className="min-h-11 touch-manipulation rounded-lg bg-primary font-medium text-white"
                 >
                   Discard
                 </button>
@@ -752,9 +751,9 @@ export default function ReviewScreen({
       )}
 
       {loadError && (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-red-700 p-3">
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-pen p-3">
           <p>{loadError}</p>
-          <button type="button" onClick={retryLoad} className={`${BIG_BUTTON} bg-red-700`}>
+          <button type="button" onClick={retryLoad} className={`${BIG_BUTTON} bg-primary`}>
             Try again
           </button>
         </div>
@@ -841,7 +840,7 @@ export default function ReviewScreen({
                 onClick={() => {
                   handleReveal(state);
                 }}
-                className={`${BIG_BUTTON} bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900`}
+                className={`${BIG_BUTTON} bg-ink text-paper!`}
               >
                 Show answer
               </button>
@@ -897,13 +896,13 @@ function EmptyQueue({
           </p>
           {reviewed && <Summary summary={state.summary} />}
         </div>
-        <button type="button" onClick={onRefresh} className={`${BIG_BUTTON} bg-red-700`}>
+        <button type="button" onClick={onRefresh} className={`${BIG_BUTTON} bg-primary`}>
           Check again
         </button>
         <button
           type="button"
           onClick={onHome}
-          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+          className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
         >
           Home
         </button>
@@ -915,11 +914,12 @@ function EmptyQueue({
     return (
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-1 flex-col justify-center gap-3 text-center">
+          <SealStamp />
           <h2 className="text-2xl font-bold">Session complete</h2>
           {limitNote}
           <Summary summary={state.summary} />
         </div>
-        <button type="button" onClick={onDone} className={`${BIG_BUTTON} bg-red-700`}>
+        <button type="button" onClick={onDone} className={`${BIG_BUTTON} bg-primary`}>
           Done
         </button>
       </div>
@@ -933,7 +933,7 @@ function EmptyQueue({
         <p>All cards are done for today. Come back tomorrow, or import more words.</p>
         {limitNote}
       </div>
-      <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-red-700`}>
+      <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-primary`}>
         Home
       </button>
     </div>
@@ -957,7 +957,7 @@ function Summary({ summary }: { readonly summary: SessionSummary }) {
       </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
-          <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>
+          <dt className="pl-3 text-ink-soft">{label}</dt>
           <dd className="text-right tabular-nums">{summary.byGrade[grade]}</dd>
         </div>
       ))}

@@ -336,11 +336,11 @@ export default function MergeScreen({
             Merge combines a backup with the data on this device: nothing is replaced, the most
             recent changes win and every review is kept.
           </p>
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          <p className="text-sm text-ink-soft">
             To sync two devices, merge in both directions: export a backup on each one and merge it
             on the other.
           </p>
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          <p className="text-sm text-ink-soft">
             To avoid duplicates, import your CSV on one device only and move the data with Merge or
             Restore.
           </p>
@@ -358,17 +358,15 @@ export default function MergeScreen({
               e.currentTarget.value = '';
               if (file) void handleFile(file);
             }}
-            className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-neutral-200 file:px-4 file:font-medium dark:file:bg-neutral-700 dark:file:text-neutral-100"
+            className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-jade-soft file:px-4 file:font-medium file:text-ink"
           />
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
-            Nothing changes until you confirm.
-          </p>
+          <p className="text-sm text-ink-soft">Nothing changes until you confirm.</p>
         </div>
       )}
 
       {state.step === 'confirm' && (
         <div className="flex flex-col gap-4">
-          <div className="rounded-lg border border-neutral-400 p-3">
+          <div className="rounded-lg border border-grid p-3">
             <p className="font-semibold">{state.fileName}</p>
             <p className="text-sm">
               Created {new Date(state.preview.exportedAt).toLocaleString(undefined, { timeZone })}
@@ -379,7 +377,7 @@ export default function MergeScreen({
           {warnings.length > 0 && (
             <section
               aria-labelledby={`${id}-warnings`}
-              className="rounded-lg border-2 border-amber-600 p-3 text-amber-900 dark:text-amber-200"
+              className="rounded-lg border-2 border-ochre p-3 text-ochre"
             >
               <h2 id={`${id}-warnings`} className="font-semibold">
                 Check before merging
@@ -448,7 +446,7 @@ export default function MergeScreen({
                 acceptedHiddenWords: hidingAccepted ? hiddenWordIds(state.preview) : [],
               })
             }
-            className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+            className="min-h-14 touch-manipulation rounded-xl bg-primary px-4 font-semibold text-white disabled:opacity-50"
           >
             {busy ? 'Merging…' : 'Merge'}
           </button>
@@ -459,7 +457,7 @@ export default function MergeScreen({
               setError(undefined);
               setState({ step: 'choose' });
             }}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-medium"
           >
             Choose another file
           </button>
@@ -468,7 +466,7 @@ export default function MergeScreen({
 
       {state.step === 'done' && (
         <div className="flex flex-col gap-4">
-          <div role="status" className="rounded-lg border-2 border-green-700 p-3">
+          <div role="status" className="rounded-lg border-2 border-jade p-3">
             {state.summary.applied ? (
               <>
                 <p className="font-semibold">✓ Backup merged</p>
@@ -491,7 +489,7 @@ export default function MergeScreen({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white"
+            className="min-h-14 touch-manipulation rounded-xl bg-primary px-4 font-semibold text-white"
           >
             Done
           </button>
@@ -499,13 +497,13 @@ export default function MergeScreen({
       )}
 
       {undo && state.step !== 'confirm' && (
-        <div className="flex flex-col gap-3 rounded-lg border border-neutral-400 p-3">
+        <div className="flex flex-col gap-3 rounded-lg border border-grid p-3">
           <p>Last merge: {new Date(undo.takenAt).toLocaleString(undefined, { timeZone })}</p>
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleSaveCopy(needsTap)}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-medium"
           >
             Save pre-merge copy
           </button>
@@ -513,7 +511,7 @@ export default function MergeScreen({
             type="button"
             disabled={busy}
             onClick={() => void handleDiscard()}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-medium"
           >
             Discard undo copy
           </button>
@@ -530,7 +528,7 @@ export default function MergeScreen({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleUndo()}
-                className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+                className="min-h-14 touch-manipulation rounded-xl bg-primary px-4 font-semibold text-white disabled:opacity-50"
               >
                 {busy ? 'Undoing…' : 'Undo merge'}
               </button>
@@ -540,7 +538,7 @@ export default function MergeScreen({
                 onClick={() => {
                   setUndoAsked(false);
                 }}
-                className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+                className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-medium"
               >
                 Keep the merged data
               </button>
@@ -553,7 +551,7 @@ export default function MergeScreen({
                 setUndoAsked(true);
                 setUndoVersion((n) => n + 1); // count the reviews again right now
               }}
-              className="min-h-11 touch-manipulation rounded-lg border border-red-700 px-4 font-medium text-red-700 dark:text-red-400"
+              className="min-h-11 touch-manipulation rounded-lg border border-pen px-4 font-medium text-pen"
             >
               Undo merge…
             </button>
@@ -566,10 +564,7 @@ export default function MergeScreen({
       </p>
 
       {error && (
-        <div
-          role="alert"
-          className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
-        >
+        <div role="alert" className="rounded-lg border-2 border-pen p-3 text-pen">
           <p className="font-semibold">{error.title}</p>
           <p className="mt-1">{error.text}</p>
         </div>

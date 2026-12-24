@@ -11,6 +11,7 @@ import {
 import type { PracticeDeck, Repositories, ReviewItem } from '../../db/repositories/index.ts';
 import { systemRandom } from '../../platform/system.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
+import { SealStamp } from '../../ui/SealStamp.tsx';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
@@ -38,7 +39,7 @@ type Phase =
     };
 
 const SECONDARY =
-  'min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium disabled:opacity-40';
+  'min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium disabled:opacity-40';
 
 /**
  * Free practice: pick a mode (Recognition or Writing, independent of each other: writing does not
@@ -141,7 +142,7 @@ export default function PracticeScreen({
             <button
               type="button"
               onClick={handleFinish}
-              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium"
+              className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-3 font-medium"
             >
               Finish
             </button>
@@ -150,9 +151,7 @@ export default function PracticeScreen({
       </ScreenHeader>
 
       {topic && topic.length > 0 && (
-        <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
-          Topic: {topicLabel(topic)}
-        </p>
+        <p className="-mt-2 truncate text-sm text-ink-soft">Topic: {topicLabel(topic)}</p>
       )}
 
       <p role="status" aria-live="polite" className="sr-only">
@@ -160,14 +159,14 @@ export default function PracticeScreen({
       </p>
 
       {loadError && (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-red-700 p-3">
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-pen p-3">
           <p>{LOAD_FAILED}</p>
           <button
             type="button"
             onClick={() => {
               setAttempt((n) => n + 1);
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Try again
           </button>
@@ -182,7 +181,7 @@ export default function PracticeScreen({
             <h2 className="text-2xl font-bold">Nothing to practise</h2>
             <p>This topic has no words yet. Import some words first.</p>
           </div>
-          <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-red-700`}>
+          <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-primary`}>
             Home
           </button>
         </div>
@@ -194,7 +193,7 @@ export default function PracticeScreen({
 
       {current && (
         <>
-          <p className="text-center text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="text-center text-sm text-ink-soft">
             Practice does not change your review schedule.
           </p>
           {/* Keyed per answer: the same card can come straight back after "Again" (a batch of
@@ -231,7 +230,7 @@ export default function PracticeScreen({
                 onClick={() => {
                   handleReveal(current);
                 }}
-                className={`${BIG_BUTTON} bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900`}
+                className={`${BIG_BUTTON} bg-ink text-paper!`}
               >
                 Show answer
               </button>
@@ -243,16 +242,17 @@ export default function PracticeScreen({
       {decks && phase.kind === 'summary' && (
         <div className="flex flex-1 flex-col gap-4">
           <div className="flex flex-1 flex-col justify-center gap-3 text-center">
+            <SealStamp />
             <h2 className="text-2xl font-bold">Practice finished</h2>
             <PracticeSummary session={phase.session} />
-            <p className="text-neutral-600 dark:text-neutral-400">Nothing was saved.</p>
+            <p className="text-ink-soft">Nothing was saved.</p>
           </div>
           <button
             type="button"
             onClick={() => {
               startBatch(phase.mode, decks[phase.mode].items, pool);
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Practice{' '}
             {Math.min(
@@ -405,7 +405,7 @@ function PracticeSummary({ session }: { readonly session: PracticeSession<Review
       </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
-          <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>
+          <dt className="pl-3 text-ink-soft">{label}</dt>
           <dd className="text-right tabular-nums">{session.byGrade[grade]}</dd>
         </div>
       ))}

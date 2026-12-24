@@ -5,7 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { thirdPartyLicenses } from './scripts/licenses/plugin.ts';
 import { strokeData, STROKE_DATA_DIR } from './scripts/strokeData/plugin.ts';
 
-const THEME_COLOR = '#b91c1c';
+// The paper colour (src/index.css), so the installed app's bars match the page.
+const THEME_COLOR = '#f1f9f3';
 
 // GitHub Pages serves the app from https://<user>.github.io/hanzi-srs/
 export default defineConfig({
@@ -27,7 +28,7 @@ export default defineConfig({
         description: 'Chinese vocabulary with spaced repetition and writing practice.',
         lang: 'en',
         theme_color: THEME_COLOR,
-        background_color: '#f2f7f1',
+        background_color: THEME_COLOR,
         display: 'standalone',
         orientation: 'portrait',
         // start_url and scope default to Vite's `base` (/hanzi-srs/).

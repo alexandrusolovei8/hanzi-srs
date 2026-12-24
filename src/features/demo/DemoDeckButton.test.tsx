@@ -25,8 +25,9 @@ describe('DemoDeckButton', () => {
     const commit = vi.spyOn(repos.imports, 'commit');
     const onLoaded = vi.fn();
     render(<DemoDeckButton repos={repos} onLoaded={onLoaded} className="" />);
-    fireEvent.click(button());
-    fireEvent.click(button());
+    const tapped = button();
+    fireEvent.click(tapped);
+    fireEvent.click(tapped);
     await waitFor(() => {
       expect(onLoaded).toHaveBeenCalledOnce();
     });

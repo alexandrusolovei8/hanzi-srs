@@ -54,6 +54,27 @@ type Screen = 'home' | HomeTarget | 'restore' | 'merge' | 'licenses';
 const SCREEN =
   'mx-auto flex w-full flex-col p-4 min-h-[calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom))]';
 
+// iPhone-sized column everywhere; desktop gets more room for menus and lists. Review and practice
+// stay narrow: the writing canvas is square, so a wider column would push the grades off screen.
+const STUDY = 'max-w-md';
+const MENU = 'max-w-md md:max-w-xl';
+const LIST = 'max-w-md md:max-w-3xl';
+const WIDTH: Record<Screen, string> = {
+  home: MENU,
+  review: STUDY,
+  practice: STUDY,
+  exercises: MENU,
+  import: 'max-w-3xl',
+  words: LIST,
+  stats: LIST,
+  backup: MENU,
+  restore: MENU,
+  merge: MENU,
+  sync: MENU,
+  settings: MENU,
+  licenses: LIST,
+};
+
 interface AppProps {
   /** Everything below is injectable for tests; real implementations by default. */
   readonly repos?: Repositories;
@@ -262,7 +283,7 @@ export function App({
 
   if (screen === 'home') {
     return (
-      <main className={`${SCREEN} max-w-md`}>
+      <main className={`${SCREEN} ${WIDTH.home}`}>
         <ErrorBoundary key="home" onHome={goHome} onReload={reload}>
           <SaveGate key="home" barrier={saveBarrier}>
             <HomeScreen
@@ -282,7 +303,7 @@ export function App({
   }
 
   return (
-    <main className={`${SCREEN} ${screen === 'import' ? 'max-w-3xl' : 'max-w-md'}`}>
+    <main className={`${SCREEN} ${WIDTH[screen]}`}>
       <ErrorBoundary key={screen} onHome={goHome} onReload={reload}>
         <Suspense fallback={<p role="status">Loading…</p>}>
           {screen === 'review' ? (

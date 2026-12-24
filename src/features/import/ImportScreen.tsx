@@ -192,9 +192,7 @@ export default function ImportScreen({
           Close
         </button>
       </div>
-      <p className="text-sm text-neutral-600 dark:text-neutral-300">
-        Step {state.step === 'choose' ? 1 : 2} of 2
-      </p>
+      <p className="text-sm text-ink-soft">Step {state.step === 'choose' ? 1 : 2} of 2</p>
 
       {decksFailed && state.step === 'choose' && (
         <div
@@ -272,7 +270,7 @@ export default function ImportScreen({
 
       {state.step === 'done' && (
         <div className="flex flex-col gap-4">
-          <div role="status" className="rounded-lg border-2 border-green-700 p-3">
+          <div role="status" className="rounded-lg border-2 border-jade p-3">
             <p className="font-semibold">
               ✓ Imported {state.fileCount > 1 ? `${String(state.fileCount)} files ` : ''}into{' '}
               {state.results.length === 1
@@ -301,14 +299,14 @@ export default function ImportScreen({
             onClick={() => {
               setState({ step: 'choose' });
             }}
-            className="min-h-11 rounded-lg border border-neutral-500 px-4 font-medium"
+            className="min-h-11 rounded-lg border border-grid-strong px-4 font-medium"
           >
             Import more files
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white"
+            className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-white"
           >
             Done
           </button>

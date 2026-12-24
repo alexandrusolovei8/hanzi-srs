@@ -11,6 +11,7 @@ import {
   type SettingsInput,
   type StudySettings,
 } from '../../domain/settings.ts';
+import { themeControl, type ThemeControl, type ThemePreference } from '../../platform/theme.ts';
 import { DemoDeckButton } from '../demo/DemoDeckButton.tsx';
 import type { DemoRepos } from '../demo/loadDemoDeck.ts';
 import { BIG_BUTTON } from '../../ui/grades.ts';
@@ -26,6 +27,8 @@ export interface SettingsScreenProps {
   readonly demo?: DemoRepos | undefined;
   /** Opens "Words & decks" (asks first if there are unsaved changes). */
   readonly onOpenWords?: (() => void) | undefined;
+  /** The light/dark choice; applied at once, not part of the form. Injectable for tests. */
+  readonly theme?: ThemeControl;
 }
 
 /** The form's values as typed (strings, so an empty or partial input is kept as is). */
@@ -47,6 +50,12 @@ const FIELDS: readonly FieldSpec[] = [
     label: 'Day cutoff hour',
     help: "Changing this changes what counts as today: today's counts and limits restart at the new hour.",
   },
+];
+
+const THEMES: readonly { readonly value: ThemePreference; readonly label: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'system', label: 'System' },
 ];
 
 const DEVICE_LOCAL =
@@ -95,6 +104,7 @@ export default function SettingsScreen({
   onOpenLicenses,
   demo,
   onOpenWords,
+  theme = themeControl,
 }: SettingsScreenProps) {
   const id = useId();
   const titleId = `${id}-title`;
@@ -108,6 +118,7 @@ export default function SettingsScreen({
   const [saving, setSaving] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [demoLoaded, setDemoLoaded] = useState('');
+  const [preference, setPreference] = useState(() => theme.read());
   /** Set once a save succeeded: the screen is leaving, Back must not close it a second time. */
   const leavingRef = useRef(false);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -214,14 +225,14 @@ export default function SettingsScreen({
       <ScreenHeader title="Settings" titleId={titleId} onBack={back} backRef={backRef} />
 
       {/* Outside the form: it does not depend on the stored values, so it shows while loading. */}
-      <p className="text-sm text-neutral-600 dark:text-neutral-300">{DEVICE_LOCAL}</p>
+      <p className="text-sm text-ink-soft">{DEVICE_LOCAL}</p>
 
       {values === undefined ? (
         <p role="status">Loading…</p>
       ) : (
         <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-1 flex-col gap-5">
           {loadError && (
-            <p role="alert" className="text-red-700 dark:text-red-400">
+            <p role="alert" className="text-pen">
               {LOAD_FAILED}
             </p>
           )}
@@ -252,15 +263,15 @@ export default function SettingsScreen({
                   }}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={describedBy === '' ? undefined : describedBy}
-                  className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 bg-transparent px-3 text-base aria-invalid:border-red-700"
+                  className="min-h-11 touch-manipulation rounded-lg border border-grid-strong bg-transparent px-3 text-base aria-invalid:border-pen"
                 />
                 {help && (
-                  <p id={helpId} className="text-sm text-neutral-600 dark:text-neutral-300">
+                  <p id={helpId} className="text-sm text-ink-soft">
                     {help}
                   </p>
                 )}
                 {error && (
-                  <p id={errorId} className="text-sm font-medium text-red-700 dark:text-red-400">
+                  <p id={errorId} className="text-sm font-medium text-pen">
                     {errorText(error)}
                   </p>
                 )}
@@ -270,7 +281,7 @@ export default function SettingsScreen({
 
           <div className="mt-auto flex flex-col gap-3">
             {saveError && (
-              <p role="alert" className="text-red-700 dark:text-red-400">
+              <p role="alert" className="text-pen">
                 {SAVE_FAILED}
               </p>
             )}
@@ -280,16 +291,41 @@ export default function SettingsScreen({
                 setValues(toValues(DEFAULT_SETTINGS));
                 setErrors([]);
               }}
-              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+              className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
             >
               Reset to defaults
             </button>
-            <button type="submit" disabled={saving} className={`${BIG_BUTTON} bg-red-700`}>
+            <button type="submit" disabled={saving} className={`${BIG_BUTTON} bg-primary`}>
               Save
             </button>
           </div>
         </form>
       )}
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 font-semibold">Appearance</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {THEMES.map(({ value, label }) => (
+            <label
+              key={value}
+              className="flex min-h-11 touch-manipulation items-center justify-center rounded-lg border border-grid-strong font-medium has-checked:border-pen has-checked:bg-pen-soft has-focus-visible:outline-3 has-focus-visible:outline-indigo"
+            >
+              <input
+                type="radio"
+                name={`${id}-theme`}
+                value={value}
+                checked={preference === value}
+                onChange={() => {
+                  theme.set(value);
+                  setPreference(value);
+                }}
+                className="sr-only"
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       {(demo || onOpenWords) && (
         <section aria-labelledby={`${id}-words`} className="flex flex-col gap-2">
@@ -303,7 +339,7 @@ export default function SettingsScreen({
               onClick={() => {
                 leave(onOpenWords, wordsRef);
               }}
-              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+              className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
             >
               Manage words & decks
             </button>
@@ -314,7 +350,7 @@ export default function SettingsScreen({
               onLoaded={(summary) => {
                 setDemoLoaded(demoText(summary));
               }}
-              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium disabled:opacity-50"
+              className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium disabled:opacity-50"
             />
           )}
           <p role="status" className="min-h-5 text-sm text-ink-soft">
@@ -329,7 +365,7 @@ export default function SettingsScreen({
         onClick={() => {
           leave(onOpenLicenses, licensesRef);
         }}
-        className="min-h-11 touch-manipulation self-center rounded-lg px-3 text-sm font-medium text-red-700 underline dark:text-red-400"
+        className="min-h-11 touch-manipulation self-center rounded-lg px-3 text-sm font-medium text-pen underline"
       >
         Open-source licences
       </button>
@@ -341,7 +377,7 @@ export default function SettingsScreen({
             aria-modal="true"
             aria-labelledby={dialogTitleId}
             onKeyDown={onDialogKeyDown}
-            className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-white p-4 dark:bg-neutral-900"
+            className="flex w-full max-w-md flex-col gap-3 rounded-xl bg-paper-raised p-4"
           >
             <p id={dialogTitleId} className="text-lg font-semibold">
               Discard changes?
@@ -351,7 +387,7 @@ export default function SettingsScreen({
               onClick={() => {
                 pendingLeaveRef.current.to();
               }}
-              className={`${BIG_BUTTON} bg-red-700`}
+              className={`${BIG_BUTTON} bg-primary`}
             >
               Discard
             </button>
@@ -359,7 +395,7 @@ export default function SettingsScreen({
               ref={keepEditingRef}
               type="button"
               onClick={keepEditing}
-              className="min-h-14 touch-manipulation rounded-xl border-2 border-neutral-500 text-lg font-semibold"
+              className="min-h-14 touch-manipulation rounded-xl border-2 border-grid-strong text-lg font-semibold"
             >
               Keep editing
             </button>

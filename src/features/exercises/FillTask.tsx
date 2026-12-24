@@ -102,7 +102,7 @@ export function FillTask({
               </button>
               <ZhText text={after} annotate={annotate} showPinyin={showPinyin} />
               {result === false && (
-                <p className="text-base text-red-700 dark:text-red-400">
+                <p className="text-base text-pen">
                   Answer: <span lang="zh-CN">{sentence.answer}</span>
                 </p>
               )}
@@ -120,7 +120,7 @@ export function FillTask({
             onClick={() => {
               onDone(right, results.length);
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Next
           </button>
@@ -131,7 +131,7 @@ export function FillTask({
             onClick={() => {
               setResults(checkFill(set, placed));
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Check
           </button>

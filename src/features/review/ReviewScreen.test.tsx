@@ -316,6 +316,7 @@ describe('ReviewScreen — end of the queue', () => {
     await user.click(screen.getByRole('button', { name: 'Easy' })); // → Review, days away
 
     expect(await screen.findByRole('heading', { name: 'Session complete' })).toBeInTheDocument();
+    expect(screen.getByText('完成')).toHaveAttribute('aria-hidden', 'true');
     const summary = within(screen.getByLabelText('Session summary'));
     expect(summary.getByText('Ratings').nextElementSibling).toHaveTextContent('1');
     expect(summary.getByText('Easy').nextElementSibling).toHaveTextContent('1');

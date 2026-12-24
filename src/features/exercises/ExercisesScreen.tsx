@@ -78,7 +78,7 @@ function buildRound(bank: ExerciseBank, kind: ExerciseKind, lesson: string, rand
 }
 
 const SECONDARY =
-  'min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium';
+  'min-h-11 touch-manipulation rounded-lg border border-grid-strong px-3 font-medium';
 
 /**
  * Exam practice: the four question types of the mid-term exam (minus the composition), with
@@ -166,7 +166,7 @@ export default function ExercisesScreen({
 
       {phase.kind === 'choose' && (
         <div className="flex flex-1 flex-col gap-4">
-          <p className="text-neutral-600 dark:text-neutral-300">
+          <p className="text-ink-soft">
             Exam-style practice with the course vocabulary. Nothing here changes your cards.
           </p>
           <div className="flex flex-col gap-1">
@@ -179,7 +179,7 @@ export default function ExercisesScreen({
               onChange={(event) => {
                 setLesson(event.target.value);
               }}
-              className="min-h-11 rounded-lg border border-neutral-500 bg-transparent px-2"
+              className="min-h-11 rounded-lg border border-grid-strong bg-transparent px-2"
             >
               <option value={ALL_LESSONS}>All lessons</option>
               {bank.lessons.map((l) => (
@@ -198,7 +198,7 @@ export default function ExercisesScreen({
                   onClick={() => {
                     start(kind);
                   }}
-                  className="flex min-h-14 w-full touch-manipulation items-center justify-between gap-3 rounded-xl border-2 border-red-700 px-4 text-left disabled:opacity-40"
+                  className="flex min-h-14 w-full touch-manipulation items-center justify-between gap-3 rounded-xl border-2 border-pen px-4 text-left disabled:opacity-40"
                 >
                   <span>
                     <span lang="zh-CN" className="text-xl font-semibold">
@@ -206,7 +206,7 @@ export default function ExercisesScreen({
                     </span>
                     <span className="block text-sm">{label}</span>
                   </span>
-                  <span className="text-sm text-neutral-600 tabular-nums dark:text-neutral-300">
+                  <span className="text-sm text-ink-soft tabular-nums">
                     {counts[kind]} {kind === 'match' ? 'words' : kind === 'fill' ? 'sets' : 'items'}
                   </span>
                 </button>
@@ -235,7 +235,7 @@ export default function ExercisesScreen({
             onClick={() => {
               start(phase.round.kind);
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Another round
           </button>

@@ -25,11 +25,10 @@ type View =
   | { readonly kind: 'signed-in'; readonly email: string };
 
 const PRIMARY =
-  'min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 text-lg font-semibold text-white disabled:opacity-50';
+  'min-h-14 touch-manipulation rounded-xl bg-primary px-4 text-lg font-semibold text-white disabled:opacity-50';
 const SECONDARY =
-  'min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium disabled:opacity-50';
-const INPUT =
-  'min-h-11 rounded-lg border border-neutral-400 bg-white px-3 text-base dark:bg-neutral-900';
+  'min-h-11 touch-manipulation rounded-lg border border-grid-strong px-3 font-medium disabled:opacity-50';
+const INPUT = 'min-h-11 rounded-lg border border-grid-strong bg-paper-raised px-3 text-base';
 
 /**
  * Cloud sync: sign in once per device, then "Sync now" pulls the copy in the cloud, merges it
@@ -169,7 +168,7 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
           className="flex flex-1 flex-col gap-3"
           onSubmit={(event) => void signIn(connection.account, event)}
         >
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          <p className="text-sm text-ink-soft">
             Sign in with your sync account to keep your words and reviews the same on all your
             devices. Your data stays on this device too, and the app still works offline.
           </p>
@@ -224,7 +223,7 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
               Sign out
             </button>
           </div>
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          <p className="text-sm text-ink-soft">
             Last synced on this device:{' '}
             {lastSyncAt === undefined ? 'never' : formatSyncTime(lastSyncAt, timeZone)}
           </p>
