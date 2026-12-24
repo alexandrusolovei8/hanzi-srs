@@ -3,16 +3,25 @@ import type { Clock } from '../../domain/clock.ts';
 import type { Deck } from '../../domain/deck.ts';
 import type { Repositories, ReviewOverview } from '../../db/repositories/index.ts';
 import { BackupShortcut } from '../backup/BackupShortcut.tsx';
+import { DemoDeckButton } from '../demo/DemoDeckButton.tsx';
 import { BIG_BUTTON } from '../../ui/grades.ts';
 import { menuStatus, MENU_ROW, MENU_ROW_ATTENTION } from '../../ui/menu.ts';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
 import { topicLabel } from '../../ui/topic.ts';
 
 export type HomeTarget =
-  'review' | 'practice' | 'exercises' | 'import' | 'backup' | 'sync' | 'settings';
+  | 'review'
+  | 'practice'
+  | 'exercises'
+  | 'words'
+  | 'stats'
+  | 'import'
+  | 'backup'
+  | 'sync'
+  | 'settings';
 
 interface Props {
-  readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic'>;
+  readonly repos: Pick<Repositories, 'review' | 'backup' | 'decks' | 'topic' | 'words' | 'imports'>;
   readonly clock: Clock;
   readonly timeZone: string;
   readonly onNavigate: (target: HomeTarget) => void;
@@ -41,7 +50,17 @@ function reviewedText({ reviewedToday }: ReviewOverview): string {
 interface HomeData {
   readonly overview: ReviewOverview;
   readonly decks: readonly Deck[];
+  /** False on a fresh install: home welcomes the user instead of saying nothing is due. */
+  readonly hasWords: boolean;
 }
+
+/** The study screens, as a grid of tiles above the data rows (keeps the menu short on a phone). */
+const TILES: readonly { target: HomeTarget; label: string; zh: string }[] = [
+  { target: 'practice', label: 'Free practice', zh: '练习' },
+  { target: 'exercises', label: 'Exam exercises', zh: '考试' },
+  { target: 'words', label: 'Words & decks', zh: '生词' },
+  { target: 'stats', label: 'Statistics', zh: '统计' },
+];
 
 /**
  * Start screen: the topic (any decks, or all), what is due, the ways into review, practice, import,
@@ -74,10 +93,10 @@ export function HomeScreen({
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      Promise.all([repos.review.peek(timeZone), repos.decks.list()]).then(
-        ([overview, decks]) => {
+      Promise.all([repos.review.peek(timeZone), repos.decks.list(), repos.words.hasAny()]).then(
+        ([overview, decks, hasWords]) => {
           if (!active) return;
-          setData({ overview, decks });
+          setData({ overview, decks, hasWords });
           setFailed(false);
           if (savingTopicRef.current === 0) setChosenTopic(undefined);
         },
@@ -99,6 +118,7 @@ export function HomeScreen({
 
   const overview = data?.overview;
   const counts = overview?.queue.counts;
+  const welcome = !failed && data !== undefined && !data.hasWords;
 
   /** The deck ids shown as selected: the pending choice, else the saved topic. */
   const selected: readonly string[] = chosenTopic ?? overview?.topic.map((d) => d.id) ?? [];
@@ -213,7 +233,42 @@ export function HomeScreen({
         </p>
       )}
 
-      <section aria-labelledby="due-title" className="flex flex-col gap-2">
+      {welcome && (
+        <section
+          aria-labelledby="welcome-title"
+          className="flex flex-col gap-3 rounded-xl border-2 border-grid-strong bg-paper-raised p-4"
+        >
+          <h2 id="welcome-title" className="text-2xl font-bold tracking-tight">
+            Welcome{' '}
+            <span lang="zh-Hans" className="text-pen">
+              欢迎
+            </span>
+          </h2>
+          <p className="text-ink-soft">
+            Learn to read and write Chinese words with spaced repetition. Start with 20 HSK 1 words,
+            or bring your own list.
+          </p>
+          <DemoDeckButton
+            repos={repos}
+            onLoaded={() => {
+              setAttempt((n) => n + 1);
+            }}
+            className={`${BIG_BUTTON} bg-primary`}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('import');
+            }}
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-semibold"
+          >
+            Import CSV
+          </button>
+        </section>
+      )}
+
+      {/* The welcome card replaces "Nothing due": there is nothing to count yet. */}
+      <section aria-labelledby="due-title" hidden={welcome} className="flex flex-col gap-2">
         <h2 id="due-title" className="sr-only">
           Today
         </h2>
@@ -231,7 +286,7 @@ export function HomeScreen({
                 Try again
               </button>
             </div>
-          ) : overview ? (
+          ) : overview && !welcome ? (
             <>
               <p className="text-3xl leading-tight font-bold tracking-tight">{dueText(overview)}</p>
               {counts && overview.queue.cards.length > 0 && (
@@ -246,16 +301,32 @@ export function HomeScreen({
                 </p>
               )}
             </>
-          ) : (
+          ) : overview ? null : (
             <p className="text-ink-soft">Loading…</p>
           )}
         </div>
       </section>
 
       <nav aria-label="Study and data" className="mt-auto flex flex-col gap-4">
+        <ul className="grid grid-cols-2 gap-2">
+          {TILES.map(({ target, label, zh }) => (
+            <li key={target}>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate(target);
+                }}
+                className="flex min-h-14 w-full touch-manipulation items-center gap-2 rounded-xl border border-grid-strong bg-paper-raised px-3 text-left leading-tight font-semibold"
+              >
+                <span aria-hidden="true" lang="zh-Hans" className="shrink-0 text-xl text-pen">
+                  {zh}
+                </span>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
         <ul className="ruled border-y border-grid">
-          {menuItem('practice', 'Free practice')}
-          {menuItem('exercises', 'Exam exercises')}
           {menuItem('import', 'Import words')}
           <li>
             <BackupShortcut
@@ -292,15 +363,17 @@ export function HomeScreen({
           )}
           {menuItem('settings', 'Settings')}
         </ul>
-        <button
-          type="button"
-          onClick={() => {
-            onNavigate('review');
-          }}
-          className={`${BIG_BUTTON} bg-red-700`}
-        >
-          {overview?.sessionInProgress ? 'Continue review' : 'Start review'}
-        </button>
+        {!welcome && (
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('review');
+            }}
+            className={`${BIG_BUTTON} bg-primary`}
+          >
+            {overview?.sessionInProgress ? 'Continue review' : 'Start review'}
+          </button>
+        )}
       </nav>
     </div>
   );

@@ -59,14 +59,14 @@ describe('HomeScreen', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Welcome/u })).toBeInTheDocument();
   });
 });
 
 describe('HomeScreen — topic selector', () => {
   it('is hidden while there are no decks', async () => {
     renderHome(setupRepos());
-    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Welcome/u })).toBeInTheDocument();
     expect(screen.queryByText('Topic')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
@@ -311,9 +311,41 @@ describe('HomeScreen — reviewed today (SPEC §5 "Statistics")', () => {
   });
 
   it('says 0 cards and 0 ratings before the first rating', async () => {
-    renderHome(setupRepos());
+    const ctx = setupRepos();
+    await importDeck(ctx.repos, 'HSK 1', '一');
+    renderHome(ctx);
     expect(
       await screen.findByText('Reviewed today: 0 cards · 0 ratings (all decks)'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('HomeScreen — first run', () => {
+  it('welcomes a new user instead of saying nothing is due', async () => {
+    renderHome(setupRepos());
+    expect(await screen.findByRole('heading', { name: /^Welcome/u })).toBeInTheDocument();
+    expect(screen.queryByText('Nothing due right now')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start review' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Reviewed today/u)).not.toBeInTheDocument();
+  });
+
+  it('loads the HSK1 demo deck in one tap, and then offers the review', async () => {
+    const ctx = setupRepos();
+    const user = renderHome(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Load HSK1 Demo Deck (20 words)' }));
+    expect(await screen.findByText('20 cards due')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start review' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Welcome/u })).not.toBeInTheDocument();
+  });
+
+  it('opens the import screen from the welcome card, and the study screens from the tiles', async () => {
+    const { repos, deps } = setupRepos();
+    const onNavigate = vi.fn();
+    render(<HomeScreen repos={repos} clock={deps.clock} timeZone="UTC" onNavigate={onNavigate} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Import CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Words & decks' }));
+    await user.click(screen.getByRole('button', { name: 'Statistics' }));
+    expect(onNavigate.mock.calls).toEqual([['import'], ['words'], ['stats']]);
   });
 });

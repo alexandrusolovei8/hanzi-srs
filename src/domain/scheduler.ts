@@ -2,7 +2,7 @@
 // the only implementation lives in `fsrs/tsFsrsScheduler.ts`, so upgrading or replacing the
 // library means touching that one file (plus its tests).
 import { MAX_ANSWER_MS } from './answerTime.ts';
-import type { Card, FsrsCardState, Grade, ReviewLog } from './card.ts';
+import { Grade, type Card, type FsrsCardState, type ReviewLog } from './card.ts';
 import { newEntityBase, touch, type EntityDeps } from './entity.ts';
 import { err, ok, type Result } from './result.ts';
 
@@ -13,6 +13,8 @@ export interface SchedulableCard extends FsrsCardState {
   readonly reps: number;
   readonly lapses: number;
 }
+
+const GRADE_VALUES: readonly Grade[] = [Grade.Again, Grade.Hard, Grade.Good, Grade.Easy];
 
 export interface SchedulerSettings {
   /** Target probability of recall when a card comes due. Strictly between 0 and 1. */
@@ -55,6 +57,23 @@ export function validateSchedulerSettings(
     });
   }
   return ok(settings);
+}
+
+/** How long until the card is due again, for each grade (ms); a grade it cannot schedule is absent. */
+export type IntervalPreview = Readonly<Partial<Record<Grade, number>>>;
+
+/** What each rating would do, without doing it (the scheduler is pure). */
+export function previewIntervals(
+  scheduler: Scheduler,
+  card: SchedulableCard,
+  now: number,
+): IntervalPreview {
+  const preview: Partial<Record<Grade, number>> = {};
+  for (const grade of GRADE_VALUES) {
+    const next = scheduler.review(card, grade, now);
+    if (next.ok) preview[grade] = next.value.dueAt - now;
+  }
+  return preview;
 }
 
 export interface RatedCard {

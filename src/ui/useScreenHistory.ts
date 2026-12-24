@@ -12,6 +12,8 @@ function stackOf(state: unknown): readonly string[] {
 
 export interface ScreenHistory<S> {
   readonly screen: S;
+  /** The screen `back` returns to. */
+  readonly previous: S;
   /** Shows `target`. Home, or a screen already below this one, pops the entries above it. */
   readonly navigate: (target: S) => void;
   /** One screen back: the same as the browser's back button. */
@@ -82,5 +84,5 @@ export function useScreenHistory<S extends string>(home: S): ScreenHistory<S> {
     navigate(stackRef.current.at(-2) ?? home);
   }, [home, navigate]);
 
-  return { screen: stack.at(-1) ?? home, navigate, back };
+  return { screen: stack.at(-1) ?? home, previous: stack.at(-2) ?? home, navigate, back };
 }

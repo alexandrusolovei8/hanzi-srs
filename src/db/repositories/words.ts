@@ -30,6 +30,11 @@ export function createWordRepository(db: HanziDb, deps: EntityDeps) {
   return {
     getActive,
 
+    /** Whether there is any word at all (home offers a first deck when there is none). */
+    async hasAny(): Promise<boolean> {
+      return (await db.words.filter((w) => !isDeleted(w)).first()) !== undefined;
+    },
+
     async listByDeck(deckId: string): Promise<Word[]> {
       const words = await db.words.where('deckId').equals(deckId).toArray();
       return words.filter((w) => !isDeleted(w)).sort((a, b) => a.createdAt - b.createdAt);

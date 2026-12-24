@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CardState, Grade, type Card } from '../../domain/card.ts';
 import type { ImportCandidate } from '../../domain/importCandidate.ts';
+import { formatInterval } from '../../domain/interval.ts';
 import { err } from '../../domain/result.ts';
 import type { SchedulerFactory } from '../../domain/scheduler.ts';
 import { makeReviewLog } from '../../domain/test-utils/fixtures.ts';
@@ -85,7 +86,12 @@ describe('ReviewScreen — one card', () => {
     await revealed(user);
     expect(screen.getByText('nǐ hǎo')).toBeInTheDocument();
     expect(screen.getByText('hello')).toBeInTheDocument();
-    expect(ratingButtons().map((b) => b.textContent)).toEqual(['Again', 'Hard', 'Good', 'Easy']);
+    expect(ratingButtons().map((b) => b.textContent.replace(/[<\d].*$/u, ''))).toEqual([
+      'Again',
+      'Hard',
+      'Good',
+      'Easy',
+    ]);
     expect(screen.getByRole('status')).toHaveTextContent('Answer: nǐ hǎo, hello');
   });
 
@@ -1149,5 +1155,115 @@ describe('ReviewScreen — no flicker between cards', () => {
     finish?.();
     expect(await screen.findByText('谢谢')).toBeInTheDocument();
     expect(screen.queryByText('你好')).not.toBeInTheDocument();
+  });
+});
+
+describe('ReviewScreen — interval previews', () => {
+  it('shows on each grade when the card would come back', async () => {
+    const { repos, deps } = await setup();
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    expect(screen.getByRole('button', { name: 'Again' })).toHaveAccessibleDescription('1m');
+    expect(screen.getByRole('button', { name: 'Good' })).toHaveAccessibleDescription('10m');
+    expect(screen.getByRole('button', { name: 'Easy' })).toHaveAccessibleDescription(
+      /^\d+(\.\d)?(d|mo)$/u,
+    );
+  });
+
+  it('previews what the rating then saves', async () => {
+    const { repos, deps } = await setup();
+    const { user } = renderScreen(repos, deps.clock);
+    await revealed(user);
+    const easy = screen.getByRole('button', { name: 'Easy' }).textContent.replace('Easy', '');
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    await waitFor(async () => {
+      const card = (await repos.cards.listActive()).find((c) => c.reps === 1);
+      expect(card).toBeDefined();
+      expect(easy).toBe(formatInterval((card?.dueAt ?? 0) - deps.clock.now()));
+    });
+  });
+});
+
+describe('ReviewScreen — keyboard', () => {
+  const two = () => [word('你好', 'nǐ hǎo', 'hello'), word('谢谢', 'xièxie', 'thanks')];
+
+  async function ready() {
+    await waitFor(() => {
+      for (const button of ratingButtons()) expect(button).toBeEnabled();
+    });
+  }
+
+  it.each([' ', '{Enter}'])('shows the answer with %j', async (key) => {
+    const { repos, deps } = await setup();
+    const { user } = renderScreen(repos, deps.clock);
+    await showAnswer();
+    await user.keyboard(key);
+    expect(screen.getByText('nǐ hǎo')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['1', Grade.Again],
+    ['2', Grade.Hard],
+    ['3', Grade.Good],
+    ['4', Grade.Easy],
+  ] as const)('rates with %s', async (key, grade) => {
+    const { repos, deps } = await setup();
+    const prepare = vi.spyOn(repos.review, 'prepare');
+    const { user } = renderScreen(repos, deps.clock);
+    await showAnswer();
+    await user.keyboard(key); // nothing to rate while the answer is hidden
+    expect(prepare).not.toHaveBeenCalled();
+    await user.keyboard(' ');
+    await ready();
+    await user.keyboard(key);
+    await waitFor(() => {
+      expect(prepare).toHaveBeenCalledWith(expect.anything(), expect.anything(), grade, 0);
+    });
+  });
+
+  it('undoes with Z', async () => {
+    const { repos, deps, db } = await setup(two());
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: 60_000 });
+    await showAnswer();
+    await user.keyboard(' ');
+    await ready();
+    await user.keyboard('3');
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    await user.keyboard('z');
+    expect(await screen.findByText('你好')).toBeInTheDocument();
+    expect(screen.queryByTestId('undo-toast')).not.toBeInTheDocument();
+    expect(await db.reviewLogs.count()).toBe(0);
+  });
+
+  it('leaves alone keys with modifiers, and keys typed into a field', async () => {
+    const { repos, deps } = await setup();
+    renderScreen(repos, deps.clock);
+    await showAnswer();
+    fireEvent.keyDown(window, { key: ' ', ctrlKey: true });
+    fireEvent.keyDown(window, { key: ' ', repeat: true });
+    const input = document.body.appendChild(document.createElement('input'));
+    fireEvent.keyDown(input, { key: ' ' });
+    input.remove();
+    expect(screen.queryByText('nǐ hǎo')).not.toBeInTheDocument();
+  });
+});
+
+describe('ReviewScreen — session progress', () => {
+  it('advances with every rating', async () => {
+    const { repos, deps } = await setup([
+      word('你好', 'nǐ hǎo', 'hello'),
+      word('谢谢', 'xièxie', 'thanks'),
+    ]);
+    const { user } = renderScreen(repos, deps.clock);
+    const bar = () => screen.getByRole('progressbar', { name: 'Session progress' });
+    await showAnswer();
+    expect(bar()).toHaveAttribute('aria-valuenow', '0');
+    expect(bar()).toHaveAttribute('aria-valuemax', '2');
+    await revealed(user);
+    await user.click(screen.getByRole('button', { name: 'Easy' }));
+    await waitFor(() => {
+      expect(bar()).toHaveAttribute('aria-valuenow', '1');
+    });
+    expect(bar()).toHaveAttribute('aria-valuemax', '2');
   });
 });

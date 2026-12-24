@@ -10,6 +10,7 @@ import { createPracticeRepository } from './practice.ts';
 import { createReviewRepository } from './review.ts';
 import { createReviewLogRepository } from './reviewLogs.ts';
 import { createSettingsRepository } from './settings.ts';
+import { createStatsRepository } from './stats.ts';
 import { createTopicRepository } from './topic.ts';
 import { createWordRepository } from './words.ts';
 
@@ -35,6 +36,7 @@ export function createRepositories(db: HanziDb, deps: EntityDeps) {
     practice: createPracticeRepository(db),
     backup: createBackupRepository(db, deps),
     settings: createSettingsRepository(db),
+    stats: createStatsRepository(db, deps),
   };
 }
 

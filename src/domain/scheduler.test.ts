@@ -3,6 +3,7 @@ import { CardState, Grade } from './card.ts';
 import { err, ok } from './result.ts';
 import {
   DEFAULT_SCHEDULER_SETTINGS,
+  previewIntervals,
   rateCard,
   validateSchedulerSettings,
   type Scheduler,
@@ -109,5 +110,30 @@ describe('rateCard', () => {
       ok: false,
       error: { kind: 'invalid-card', message: 'NaN stability' },
     });
+  });
+});
+
+describe('previewIntervals', () => {
+  const card = makeCard(fakeDeps(), 'word');
+
+  it('gives the wait each grade would lead to, without changing the card', () => {
+    const before = { ...card };
+    expect(previewIntervals(stubScheduler, card, T0)).toEqual({
+      [Grade.Again]: 600_000,
+      [Grade.Hard]: 600_000,
+      [Grade.Good]: 600_000,
+      [Grade.Easy]: 600_000,
+    });
+    expect(card).toEqual(before);
+  });
+
+  it('leaves out a grade the scheduler cannot compute', () => {
+    const failing: Scheduler = {
+      review: (c, grade, now) =>
+        grade === Grade.Easy
+          ? err({ kind: 'invalid-card', message: 'no' })
+          : stubScheduler.review(c, grade, now),
+    };
+    expect(Object.keys(previewIntervals(failing, card, T0))).toEqual(['1', '2', '3']);
   });
 });

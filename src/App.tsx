@@ -33,6 +33,8 @@ const MergeScreen = lazy(() => import('./features/backup/MergeScreen.tsx'));
 const PracticeScreen = lazy(() => import('./features/practice/PracticeScreen.tsx'));
 const SettingsScreen = lazy(() => import('./features/settings/SettingsScreen.tsx'));
 const LicensesScreen = lazy(() => import('./features/licenses/LicensesScreen.tsx'));
+const WordsScreen = lazy(() => import('./features/words/WordsScreen.tsx'));
+const StatsScreen = lazy(() => import('./features/stats/StatsScreen.tsx'));
 // Carries pinyin-pro (shared chunk with the importer) for the pinyin above the exercises.
 const ExercisesScreen = lazy(() => import('./features/exercises/ExercisesScreen.tsx'));
 // Cloud sync; supabase-js is loaded only when the screen first connects (connectToSupabase).
@@ -143,7 +145,7 @@ export function App({
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
   /** Backed by the browser history, so back and swipe-back return to home, not leave the app. */
-  const { screen, navigate, back } = useScreenHistory<Screen>('home');
+  const { screen, navigate, back, previous } = useScreenHistory<Screen>('home');
   /**
    * The review screen's pending-rating save, which can outlive the screen (unmount, pagehide).
    * Every other screen waits for it (SaveGate) before reading or replacing data.
@@ -331,9 +333,23 @@ export function App({
                   onClose={goHome}
                 />
               )}
+              {screen === 'words' && (
+                <WordsScreen
+                  repos={repos}
+                  onClose={back}
+                  backLabel={previous === 'home' ? 'Home' : 'Back'}
+                />
+              )}
+              {screen === 'stats' && (
+                <StatsScreen stats={repos.stats} timeZone={timeZone} onClose={goHome} />
+              )}
               {screen === 'settings' && (
                 <SettingsScreen
                   settings={repos.settings}
+                  demo={repos}
+                  onOpenWords={() => {
+                    navigate('words');
+                  }}
                   onClose={goHome}
                   onOpenLicenses={() => {
                     navigate('licenses');

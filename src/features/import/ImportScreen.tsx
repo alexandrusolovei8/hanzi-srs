@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Deck } from '../../domain/deck.ts';
 import type { CommitSummary, Repositories } from '../../db/repositories/index.ts';
 import type { FileFailure } from '../../importers/batch.ts';
+import { DEMO_DECK_NAME } from '../../domain/demoDeck.ts';
 import { pinyinProTool, type PinyinTool } from '../../importers/enrich/pinyinTool.ts';
 import { describeBatchError } from '../../importers/messages.ts';
 import {
@@ -13,6 +14,7 @@ import {
 } from '../../importers/preview.ts';
 import { readImportFiles } from '../../importers/readFile.ts';
 import type { RawEntry } from '../../importers/types.ts';
+import { DemoDeckButton } from '../demo/DemoDeckButton.tsx';
 import { ChooseFileStep, type ChooseFileResult } from './ChooseFileStep.tsx';
 import { planDeckGroups, type DeckGroup } from './destinations.ts';
 import { PreviewStep } from './PreviewStep.tsx';
@@ -219,6 +221,28 @@ export default function ImportScreen({
           busy={busy}
           onSubmit={(choice) => void handleChoose(choice)}
         />
+      )}
+
+      {state.step === 'choose' && (
+        <section
+          aria-labelledby="demo-title"
+          className="flex flex-col gap-2 border-t border-grid pt-4"
+        >
+          <h2 id="demo-title" className="font-semibold">
+            No file yet?
+          </h2>
+          <DemoDeckButton
+            repos={repos}
+            onLoaded={(summary) => {
+              setState({
+                step: 'done',
+                fileCount: 1,
+                results: [{ deckLabel: DEMO_DECK_NAME, summary }],
+              });
+            }}
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-semibold disabled:opacity-50"
+          />
+        </section>
       )}
 
       {state.step === 'preview' && preview && (

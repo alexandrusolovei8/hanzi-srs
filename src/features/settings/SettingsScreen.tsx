@@ -1,7 +1,7 @@
 // Settings screen (SPEC §5 "Settings" → Form): four device-local study settings, validated in the
 // domain, saved with Save (or Enter). Back with unsaved changes asks "Discard changes?".
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
-import type { Repositories } from '../../db/repositories/index.ts';
+import type { CommitSummary, Repositories } from '../../db/repositories/index.ts';
 import {
   DEFAULT_SETTINGS,
   settingsToInput,
@@ -11,6 +11,8 @@ import {
   type SettingsInput,
   type StudySettings,
 } from '../../domain/settings.ts';
+import { DemoDeckButton } from '../demo/DemoDeckButton.tsx';
+import type { DemoRepos } from '../demo/loadDemoDeck.ts';
 import { BIG_BUTTON } from '../../ui/grades.ts';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 
@@ -20,6 +22,10 @@ export interface SettingsScreenProps {
   readonly onClose: () => void;
   /** Opens the open-source licences screen (asks first if there are unsaved changes). */
   readonly onOpenLicenses: () => void;
+  /** Repositories for "Load HSK1 Demo Deck"; without them the section is not shown. */
+  readonly demo?: DemoRepos | undefined;
+  /** Opens "Words & decks" (asks first if there are unsaved changes). */
+  readonly onOpenWords?: (() => void) | undefined;
 }
 
 /** The form's values as typed (strings, so an empty or partial input is kept as is). */
@@ -72,10 +78,24 @@ function toInput(values: FormValues): SettingsInput {
 const sameValues = (a: FormValues, b: FormValues) =>
   FIELDS.every(({ field }) => a[field] === b[field]);
 
+/** What loading the demo deck did, in words. */
+function demoText({ added, restored }: CommitSummary): string {
+  const n = added + restored;
+  return n === 0
+    ? 'The demo deck is already on this device.'
+    : `Added ${String(n)} words. Go home to start reviewing.`;
+}
+
 const errorText = ({ min, max }: SettingsFieldError) =>
   `Must be a whole number from ${String(min)} to ${String(max)}.`;
 
-export default function SettingsScreen({ settings, onClose, onOpenLicenses }: SettingsScreenProps) {
+export default function SettingsScreen({
+  settings,
+  onClose,
+  onOpenLicenses,
+  demo,
+  onOpenWords,
+}: SettingsScreenProps) {
   const id = useId();
   const titleId = `${id}-title`;
   const dialogTitleId = `${id}-discard`;
@@ -87,10 +107,12 @@ export default function SettingsScreen({ settings, onClose, onOpenLicenses }: Se
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const [demoLoaded, setDemoLoaded] = useState('');
   /** Set once a save succeeded: the screen is leaving, Back must not close it a second time. */
   const leavingRef = useRef(false);
   const backRef = useRef<HTMLButtonElement>(null);
   const licensesRef = useRef<HTMLButtonElement>(null);
+  const wordsRef = useRef<HTMLButtonElement>(null);
   /** Where "Discard" goes, and which button gets the focus back on "Keep editing". */
   const pendingLeaveRef = useRef<{
     readonly to: () => void;
@@ -267,6 +289,38 @@ export default function SettingsScreen({ settings, onClose, onOpenLicenses }: Se
             </button>
           </div>
         </form>
+      )}
+
+      {(demo || onOpenWords) && (
+        <section aria-labelledby={`${id}-words`} className="flex flex-col gap-2">
+          <h2 id={`${id}-words`} className="font-semibold">
+            Your words
+          </h2>
+          {onOpenWords && (
+            <button
+              ref={wordsRef}
+              type="button"
+              onClick={() => {
+                leave(onOpenWords, wordsRef);
+              }}
+              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+            >
+              Manage words & decks
+            </button>
+          )}
+          {demo && (
+            <DemoDeckButton
+              repos={demo}
+              onLoaded={(summary) => {
+                setDemoLoaded(demoText(summary));
+              }}
+              className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium disabled:opacity-50"
+            />
+          )}
+          <p role="status" className="min-h-5 text-sm text-ink-soft">
+            {demoLoaded}
+          </p>
+        </section>
       )}
 
       <button

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   answerElapsed,
   pauseAnswerTimer,
@@ -9,9 +9,11 @@ import {
 import type { Grade } from '../../domain/card.ts';
 import type { Clock } from '../../domain/clock.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
+import { formatInterval } from '../../domain/interval.ts';
 import type { PendingRating } from '../../domain/pending.ts';
 import {
   DEFAULT_SCHEDULER_SETTINGS,
+  previewIntervals,
   type Scheduler,
   type SchedulerFactory,
 } from '../../domain/scheduler.ts';
@@ -112,7 +114,9 @@ export default function ReviewScreen({
   const [state, setState] = useState<ReviewState>();
   const [scheduler, setScheduler] = useState<Scheduler>();
   const [schedulerFailed, setSchedulerFailed] = useState(false);
-  const [revealed, setRevealed] = useState(false);
+  /** When the answer was shown (undefined while hidden); the interval previews count from it. */
+  const [revealedAt, setRevealedAt] = useState<number>();
+  const revealed = revealedAt !== undefined;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   /** The queue could not be loaded; shown with a "Try again" button instead of a card. */
@@ -201,7 +205,7 @@ export default function ReviewScreen({
   const show = useCallback(
     (next: ReviewState) => {
       setShown(next);
-      setRevealed(false);
+      setRevealedAt(undefined);
       timerRef.current = startAnswerTimer(clock.now());
       if (document.visibilityState === 'hidden') {
         timerRef.current = pauseAnswerTimer(timerRef.current, clock.now());
@@ -542,7 +546,7 @@ export default function ReviewScreen({
 
   function handleReveal({ current }: ReviewState) {
     if (!current || guarded) return;
-    setRevealed(true);
+    setRevealedAt(clock.now());
     setAnnouncement(answerAnnouncement(current));
   }
 
@@ -592,9 +596,61 @@ export default function ReviewScreen({
     });
   }
 
+  /** Desktop shortcuts: Space/Enter show the answer, 1–4 rate, Z undoes. */
+  function handleKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (event.key.toLowerCase() === 'z') {
+      handleUndo();
+      return;
+    }
+    if (!state?.current) return;
+    if (event.key === ' ' || event.key === 'Enter') {
+      // A focused button or link already acts on these keys by itself.
+      if (revealed || target?.closest('button, a, summary')) return;
+      event.preventDefault();
+      handleReveal(state);
+      return;
+    }
+    const chosen = GRADES[['1', '2', '3', '4'].indexOf(event.key)];
+    if (chosen && revealed) {
+      event.preventDefault();
+      handleRate(chosen.grade);
+    }
+  }
+
+  // One window listener for the screen's life, always calling the latest handler.
+  const keyRef = useRef(handleKey);
+  useEffect(() => {
+    keyRef.current = handleKey;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      keyRef.current(event);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  /** What each rating would schedule, shown on its button. */
+  const card = state?.current?.card;
+  const intervals = useMemo(
+    () =>
+      scheduler && card && revealedAt !== undefined
+        ? previewIntervals(scheduler, card, revealedAt)
+        : {},
+    [scheduler, card, revealedAt],
+  );
+
   const titleId = `${id}-title`;
   const counts = state?.queue.counts;
   const undoable = pending?.status === 'waiting';
+  const done = state?.summary.reviews ?? 0;
+  const total = done + (state?.queue.cards.length ?? 0);
 
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
@@ -610,6 +666,22 @@ export default function ReviewScreen({
           </p>
         )}
       </ScreenHeader>
+
+      {total > 0 && (
+        <div
+          role="progressbar"
+          aria-label="Session progress"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={done}
+          className="-mt-4 h-1 overflow-hidden rounded-full bg-grid/40"
+        >
+          <div
+            className="h-full bg-pen transition-[width] duration-300"
+            style={{ width: `${String((done / total) * 100)}%` }}
+          />
+        </div>
+      )}
 
       {state && state.topic.length > 0 && (
         <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
@@ -729,21 +801,37 @@ export default function ReviewScreen({
                 aria-label="How well did you remember?"
                 className="grid grid-cols-4 gap-2"
               >
-                {GRADES.map(({ grade, label, className }) => (
-                  <button
-                    key={grade}
-                    type="button"
-                    disabled={saving || !scheduler}
-                    aria-disabled={guarded || undefined}
-                    onClick={() => {
-                      handleRate(grade);
-                    }}
-                    // While saving (a few ms) the buttons do not dim: it would flash on every card.
-                    className={`${BIG_BUTTON} ${className} ${saving ? 'disabled:opacity-100!' : ''}`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                {GRADES.map(({ grade, label, className }, i) => {
+                  const interval = intervals[grade];
+                  const nextId = `${id}-next-${String(grade)}`;
+                  return (
+                    <button
+                      key={grade}
+                      type="button"
+                      disabled={saving || !scheduler}
+                      aria-disabled={guarded || undefined}
+                      aria-keyshortcuts={String(i + 1)}
+                      // Name "Good", description "4d": the interval is read after the grade.
+                      aria-describedby={interval === undefined ? undefined : nextId}
+                      onClick={() => {
+                        handleRate(grade);
+                      }}
+                      // While saving (a few ms) the buttons do not dim: it would flash every card.
+                      className={`${BIG_BUTTON} flex flex-col items-center justify-center py-1 leading-tight ${className} ${saving ? 'disabled:opacity-100!' : ''}`}
+                    >
+                      {label}
+                      {interval !== undefined && (
+                        <span
+                          id={nextId}
+                          aria-hidden="true"
+                          className="text-sm font-medium tabular-nums"
+                        >
+                          {formatInterval(interval)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <button
@@ -758,6 +846,9 @@ export default function ReviewScreen({
                 Show answer
               </button>
             )}
+            <p aria-hidden="true" className="shortcut-hint mt-2 text-center text-xs text-ink-soft">
+              Space to show the answer · 1–4 to rate · Z to undo
+            </p>
           </div>
         </>
       )}

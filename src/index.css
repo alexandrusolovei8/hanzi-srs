@@ -126,6 +126,38 @@
     background-repeat: no-repeat;
   }
 
+  /* Keyboard help: only where there is a mouse, so most likely a keyboard. */
+  .shortcut-hint {
+    display: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .shortcut-hint {
+      display: block;
+    }
+  }
+
+  /* A day of the activity heatmap: blank paper, then four strengths of cinnabar ink. */
+  .heat {
+    background-color: var(--color-paper-raised);
+    box-shadow: inset 0 0 0 1px var(--color-grid);
+  }
+  .heat[data-level='1'] {
+    background-color: color-mix(in oklab, var(--color-pen) 28%, var(--color-paper-raised));
+    box-shadow: none;
+  }
+  .heat[data-level='2'] {
+    background-color: color-mix(in oklab, var(--color-pen) 52%, var(--color-paper-raised));
+    box-shadow: none;
+  }
+  .heat[data-level='3'] {
+    background-color: color-mix(in oklab, var(--color-pen) 76%, var(--color-paper-raised));
+    box-shadow: none;
+  }
+  .heat[data-level='4'] {
+    background-color: var(--color-pen);
+    box-shadow: none;
+  }
+
   /* Ruled exercise-book rows: the home menu and other lists of actions. */
   .ruled > * + * {
     border-top: 1px solid var(--color-grid);

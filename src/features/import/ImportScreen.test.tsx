@@ -352,3 +352,13 @@ describe('ImportScreen — database failures', () => {
     expect(await db.words.count()).toBe(0);
   });
 });
+
+describe('ImportScreen — demo deck', () => {
+  it('imports the HSK1 demo deck without a file', async () => {
+    const { user, db } = await renderScreen();
+    await user.click(screen.getByRole('button', { name: 'Load HSK1 Demo Deck (20 words)' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Imported into HSK 1 demo');
+    expect(screen.getByRole('status')).toHaveTextContent('Added: 20');
+    expect(await db.words.count()).toBe(20);
+  });
+});
