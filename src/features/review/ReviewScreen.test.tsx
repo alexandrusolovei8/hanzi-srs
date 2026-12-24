@@ -1115,3 +1115,39 @@ describe('ReviewScreen — a save that keeps failing (SPEC §5 "Review session")
     expect(await barrier.settled()).toBe('saved'); // discarded on purpose: no failure notice
   });
 });
+
+describe('ReviewScreen — no flicker between cards', () => {
+  it('keeps the rated card on screen, inert, until the next one is read', async () => {
+    const { repos, deps } = await setup([
+      word('你好', 'nǐ hǎo', 'hello'),
+      word('谢谢', 'xièxie', 'thanks'),
+    ]);
+    const original = repos.review.load.bind(repos.review);
+    const load = vi.spyOn(repos.review, 'load');
+    const { user } = renderScreen(repos, deps.clock, { undoWindowMs: 60_000 });
+    await revealed(user);
+    let finish: (() => void) | undefined;
+    load.mockImplementationOnce(
+      (...args) =>
+        new Promise((resolve) => {
+          finish = () => {
+            resolve(original(...args));
+          };
+        }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    await waitFor(() => {
+      expect(finish).toBeDefined();
+    });
+    expect(screen.getByText('你好')).toBeInTheDocument();
+    expect(screen.queryByText('Loading cards…')).not.toBeInTheDocument();
+    for (const button of ratingButtons()) expect(button).toBeDisabled();
+    // The Undo notice floats over the screen instead of pushing the card down.
+    expect(screen.getByTestId('undo-toast')).toHaveClass('fixed');
+
+    finish?.();
+    expect(await screen.findByText('谢谢')).toBeInTheDocument();
+    expect(screen.queryByText('你好')).not.toBeInTheDocument();
+  });
+});

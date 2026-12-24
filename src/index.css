@@ -34,6 +34,8 @@
   --color-hard: oklch(0.5 0.1 65);
   --color-good: oklch(0.47 0.1 160);
   --color-easy: oklch(0.46 0.12 255);
+  /* The main action: cinnabar, the teacher's pen. */
+  --color-primary: oklch(0.5 0.19 25);
 
   /* Neutral greys with a trace of the grid green. */
   --color-neutral-50: oklch(0.985 0.006 160);
@@ -64,11 +66,18 @@
       env(safe-area-inset-left);
   }
 
-  /* Every hanzi on screen is marked lang="zh-Hans" (cards, exercises, import preview); pinyin is
-     zh-Latn-pinyin and keeps the Latin face. */
+  /* Every hanzi on screen is marked lang="zh-Hans" (cards) or lang="zh-CN" (exercises, import
+     preview). :lang() matches by prefix, so zh-CN is not covered by zh-Hans: both are listed.
+     Pinyin is zh-Latn-pinyin and keeps the Latin face, also inside a Chinese element (ruby). */
   :lang(zh-Hans),
-  :lang(zh-Hant) {
+  :lang(zh-Hant),
+  :lang(zh-CN),
+  :lang(zh-TW) {
     font-family: var(--font-hanzi);
+  }
+
+  :lang(zh-Latn) {
+    font-family: var(--font-sans);
   }
 
   /* Stroke-order animation colours: Hanzi Writer only reads hex/rgb, not oklch. */

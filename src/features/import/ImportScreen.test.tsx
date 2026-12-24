@@ -312,3 +312,43 @@ describe('ImportScreen with several files', () => {
     expect(await db.decks.count()).toBe(0);
   });
 });
+
+describe('ImportScreen — database failures', () => {
+  it('says the decks could not be read, and reads them again on "Try again"', async () => {
+    const { repos } = setupRepos();
+    vi.spyOn(repos.decks, 'list').mockRejectedValueOnce(new Error('VersionError'));
+    const user = userEvent.setup();
+    render(<ImportScreen repos={repos} onClose={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your decks could not be read from this device.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: '2. Deck' })).toBeEnabled();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('is not stuck busy when reading for the preview throws', async () => {
+    const { user, repos } = await renderScreen(async (r) => {
+      unwrap(await r.decks.create('HSK 1'));
+    });
+    vi.spyOn(repos.imports, 'previewContext').mockRejectedValueOnce(new Error('UnknownError'));
+    await choose(user, csvFile(['hanzi\n你好']));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The files could not be read.');
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
+  });
+
+  it('is not stuck busy when the import itself throws', async () => {
+    const { user, repos, db } = await renderScreen();
+    vi.spyOn(repos.imports, 'commitMany').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await choose(user, csvFile(['hanzi\n你好']));
+    await user.click(await screen.findByRole('button', { name: 'Import 1 word' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was imported');
+    expect(screen.getByRole('button', { name: 'Import 1 word' })).toBeEnabled();
+    expect(await db.words.count()).toBe(0);
+  });
+});

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '../../db/repositories/index.ts';
@@ -221,5 +221,55 @@ describe('sync messages', () => {
     expect(formatSyncTime(Date.UTC(2026, 11, 14, 9, 5), 'Asia/Shanghai')).toBe(
       '14 Dec 2026, 17:05',
     );
+  });
+});
+
+describe('SyncScreen — actions that throw', () => {
+  async function fillIn(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText('Email'), 'me@example.com');
+    await user.type(screen.getByLabelText('Password'), 'secret');
+  }
+
+  it('sign-in: shows an alert and is not stuck busy', async () => {
+    const account = fakeAccount();
+    account.signIn = () => Promise.reject(new Error('Failed to fetch'));
+    const { user } = renderScreen({ account, remote: memoryRemote().remote });
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signing in failed');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  it('sign-out: stays signed in with an alert', async () => {
+    const account = fakeAccount('me@example.com');
+    account.signOut = () => Promise.reject(new Error('Failed to fetch'));
+    const { user } = renderScreen({ account, remote: memoryRemote().remote });
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signing out failed');
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
+    expect(screen.getByText('me@example.com')).toBeInTheDocument();
+  });
+
+  it('sync: shows an alert, is not stuck busy, and the next try clears it', async () => {
+    const server = memoryRemote();
+    let fail = true;
+    const remote: SyncRemote = {
+      ...server.remote,
+      pull: () => (fail ? Promise.reject(new Error('Failed to fetch')) : server.remote.pull()),
+    };
+    const { user } = renderScreen({ account: fakeAccount('me@example.com'), remote });
+    await user.click(await screen.findByRole('button', { name: 'Sync now' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sync failed unexpectedly');
+    expect(screen.queryByText('Syncing…')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
   });
 });

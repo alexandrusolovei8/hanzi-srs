@@ -20,6 +20,8 @@ import { readSyncConfig, type SyncConfig } from './platform/syncConfig.ts';
 import { systemClock, systemTimeZone } from './platform/system.ts';
 import { watchForAppUpdates } from './platform/updates.ts';
 import { getRepositories } from './services.ts';
+import { ErrorBoundary } from './ui/ErrorBoundary.tsx';
+import { useScreenHistory } from './ui/useScreenHistory.ts';
 
 // Lazy chunks: the importer carries pinyin-pro, review carries the scheduler adapter; none of the
 // screens below is needed to show the home screen.
@@ -140,7 +142,8 @@ export function App({
 }: AppProps) {
   const repos = injectedRepos ?? getRepositories();
   const timeZone = injectedTimeZone ?? systemTimeZone();
-  const [screen, setScreen] = useState<Screen>('home');
+  /** Backed by the browser history, so back and swipe-back return to home, not leave the app. */
+  const { screen, navigate, back } = useScreenHistory<Screen>('home');
   /**
    * The review screen's pending-rating save, which can outlive the screen (unmount, pagehide).
    * Every other screen waits for it (SaveGate) before reading or replacing data.
@@ -158,7 +161,7 @@ export function App({
   /** A new version took over: this page runs old code whose lazy chunks may be gone. */
   const [updateReady, setUpdateReady] = useState(false);
   const goHome = () => {
-    setScreen('home');
+    navigate('home');
   };
 
   useEffect(() => {
@@ -258,97 +261,94 @@ export function App({
   if (screen === 'home') {
     return (
       <main className={`${SCREEN} max-w-md`}>
-        <SaveGate key="home" barrier={saveBarrier}>
-          <HomeScreen
-            key={homeVersion}
-            repos={repos}
-            clock={clock}
-            timeZone={timeZone}
-            onNavigate={setScreen}
-            syncEnabled={syncConfig !== undefined}
-            syncStatus={describeAutoSyncStatus(syncStatus, timeZone)}
-            syncAttention={syncStatus.kind === 'attention'}
-          />
-        </SaveGate>
+        <ErrorBoundary key="home" onHome={goHome} onReload={reload}>
+          <SaveGate key="home" barrier={saveBarrier}>
+            <HomeScreen
+              key={homeVersion}
+              repos={repos}
+              clock={clock}
+              timeZone={timeZone}
+              onNavigate={navigate}
+              syncEnabled={syncConfig !== undefined}
+              syncStatus={describeAutoSyncStatus(syncStatus, timeZone)}
+              syncAttention={syncStatus.kind === 'attention'}
+            />
+          </SaveGate>
+        </ErrorBoundary>
       </main>
     );
   }
 
   return (
     <main className={`${SCREEN} ${screen === 'import' ? 'max-w-3xl' : 'max-w-md'}`}>
-      <Suspense fallback={<p role="status">Loading…</p>}>
-        {screen === 'review' ? (
-          <ReviewScreen
-            review={repos.review}
-            clock={clock}
-            timeZone={timeZone}
-            onHome={goHome}
-            schedulerFactory={schedulerFactory}
-            saveBarrier={saveBarrier}
-            undoWindowMs={reviewTimings?.undoWindowMs}
-            tapGuardMs={reviewTimings?.tapGuardMs}
-          />
-        ) : (
-          <SaveGate key={screen} barrier={saveBarrier}>
-            {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
-            {screen === 'backup' && (
-              <BackupScreen
-                backup={repos.backup}
-                clock={clock}
-                timeZone={timeZone}
-                onClose={goHome}
-                onRestore={() => {
-                  setScreen('restore');
-                }}
-                onMerge={() => {
-                  setScreen('merge');
-                }}
-                share={share}
-              />
-            )}
-            {screen === 'restore' && (
-              <RestoreScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} />
-            )}
-            {screen === 'merge' && (
-              <MergeScreen
-                backup={repos.backup}
-                timeZone={timeZone}
-                onClose={goHome}
-                share={share}
-              />
-            )}
-            {screen === 'sync' && (
-              <SyncScreen
-                backup={repos.backup}
-                connect={connect}
-                timeZone={timeZone}
-                onClose={goHome}
-              />
-            )}
-            {screen === 'settings' && (
-              <SettingsScreen
-                settings={repos.settings}
-                onClose={goHome}
-                onOpenLicenses={() => {
-                  setScreen('licenses');
-                }}
-              />
-            )}
-            {screen === 'licenses' && (
-              <LicensesScreen
-                onBack={() => {
-                  setScreen('settings');
-                }}
-                loadText={loadLicenses}
-              />
-            )}
-            {screen === 'practice' && (
-              <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
-            )}
-            {screen === 'exercises' && <ExercisesScreen onHome={goHome} random={random} />}
-          </SaveGate>
-        )}
-      </Suspense>
+      <ErrorBoundary key={screen} onHome={goHome} onReload={reload}>
+        <Suspense fallback={<p role="status">Loading…</p>}>
+          {screen === 'review' ? (
+            <ReviewScreen
+              review={repos.review}
+              clock={clock}
+              timeZone={timeZone}
+              onHome={goHome}
+              schedulerFactory={schedulerFactory}
+              saveBarrier={saveBarrier}
+              undoWindowMs={reviewTimings?.undoWindowMs}
+              tapGuardMs={reviewTimings?.tapGuardMs}
+            />
+          ) : (
+            <SaveGate key={screen} barrier={saveBarrier}>
+              {screen === 'import' && <ImportScreen repos={repos} onClose={goHome} />}
+              {screen === 'backup' && (
+                <BackupScreen
+                  backup={repos.backup}
+                  clock={clock}
+                  timeZone={timeZone}
+                  onClose={goHome}
+                  onRestore={() => {
+                    navigate('restore');
+                  }}
+                  onMerge={() => {
+                    navigate('merge');
+                  }}
+                  share={share}
+                />
+              )}
+              {screen === 'restore' && (
+                <RestoreScreen backup={repos.backup} timeZone={timeZone} onClose={goHome} />
+              )}
+              {screen === 'merge' && (
+                <MergeScreen
+                  backup={repos.backup}
+                  timeZone={timeZone}
+                  onClose={goHome}
+                  share={share}
+                />
+              )}
+              {screen === 'sync' && (
+                <SyncScreen
+                  backup={repos.backup}
+                  connect={connect}
+                  timeZone={timeZone}
+                  onClose={goHome}
+                />
+              )}
+              {screen === 'settings' && (
+                <SettingsScreen
+                  settings={repos.settings}
+                  onClose={goHome}
+                  onOpenLicenses={() => {
+                    navigate('licenses');
+                  }}
+                />
+              )}
+              {screen === 'licenses' && <LicensesScreen onBack={back} loadText={loadLicenses} />}
+              {screen === 'practice' && (
+                <PracticeScreen practice={repos.practice} onHome={goHome} random={random} />
+              )}
+              {screen === 'exercises' && <ExercisesScreen onHome={goHome} random={random} />}
+            </SaveGate>
+          )}
+        </Suspense>
+      </ErrorBoundary>
     </main>
   );
 }

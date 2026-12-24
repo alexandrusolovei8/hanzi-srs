@@ -670,3 +670,50 @@ describe('App — new version (service worker update)', () => {
     expect(await screen.findByText('1 card due')).toBeInTheDocument(); // the rating was saved
   });
 });
+
+describe('App — browser history', () => {
+  it('the back button returns from a screen to home instead of leaving the app', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('back from the licences returns to Settings, then home', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Open-source licences' }));
+    expect(await screen.findByRole('heading', { name: /licences/iu })).toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    act(() => {
+      window.history.back();
+    });
+    expect(await home()).toBeInTheDocument();
+  });
+});
+
+describe('App — a screen that crashes', () => {
+  it('shows a way back home instead of a blank page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ctx = setupRepos();
+    // A broken read that the screen cannot render.
+    vi.spyOn(ctx.repos.practice, 'load').mockResolvedValue(
+      {} as Awaited<ReturnType<Repositories['practice']['load']>>,
+    );
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Free practice' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    await user.click(screen.getByRole('button', { name: 'Back to home' }));
+    expect(await home()).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+});

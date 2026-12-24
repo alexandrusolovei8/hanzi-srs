@@ -13,6 +13,11 @@ export interface SyncScreenProps {
   readonly onClose: () => void;
 }
 
+const SIGN_IN_FAILED = 'Signing in failed unexpectedly. Check your connection and try again.';
+const SIGN_OUT_FAILED = 'Signing out failed. You are still signed in on this device; try again.';
+const SYNC_FAILED =
+  'Sync failed unexpectedly. Your data on this device is safe. Check your connection and try again.';
+
 type View =
   | { readonly kind: 'loading' }
   | { readonly kind: 'unavailable' }
@@ -38,6 +43,8 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
   const [lastSyncAt, setLastSyncAt] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  /** An action that threw (network, storage): shown as an alert until the next action. */
+  const [failure, setFailure] = useState<string>();
   const [toConfirm, setToConfirm] = useState<readonly HiddenWord[]>([]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -73,35 +80,56 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
     event.preventDefault();
     setBusy(true);
     setMessage('');
-    const result = await account.signIn(email, password);
-    setBusy(false);
-    if (!result.ok) {
-      setMessage(result.error);
-      return;
+    setFailure(undefined);
+    try {
+      const result = await account.signIn(email, password);
+      if (!result.ok) {
+        setMessage(result.error);
+        return;
+      }
+      setPassword('');
+      setView({ kind: 'signed-in', email: result.value });
+      setMessage('Signed in. Tap "Sync now" to bring this device in step with the others.');
+    } catch {
+      setFailure(SIGN_IN_FAILED);
+    } finally {
+      setBusy(false);
     }
-    setPassword('');
-    setView({ kind: 'signed-in', email: result.value });
-    setMessage('Signed in. Tap "Sync now" to bring this device in step with the others.');
   }
 
   async function signOut(account: SyncAccount) {
     setBusy(true);
-    await account.signOut();
-    setBusy(false);
-    setToConfirm([]);
-    setView({ kind: 'signed-out' });
-    setMessage('Signed out on this device. Your data stays here.');
+    setFailure(undefined);
+    try {
+      await account.signOut();
+      setToConfirm([]);
+      setView({ kind: 'signed-out' });
+      setMessage('Signed out on this device. Your data stays here.');
+    } catch {
+      setFailure(SIGN_OUT_FAILED);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function sync(accepted: readonly HiddenWord[] = []) {
     if (!connection) return;
     setBusy(true);
     setMessage('Syncing…');
+    setFailure(undefined);
     setToConfirm([]);
-    const result = await runSync(backup, connection.remote, {
-      acceptedHiddenWords: accepted.map((w) => w.id),
-    });
-    setBusy(false);
+    let result;
+    try {
+      result = await runSync(backup, connection.remote, {
+        acceptedHiddenWords: accepted.map((w) => w.id),
+      });
+    } catch {
+      setMessage('');
+      setFailure(SYNC_FAILED);
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (result.ok) {
       setLastSyncAt(result.value.syncedAt);
       setMessage(describeOutcome(result.value));
@@ -116,6 +144,12 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
       setToConfirm(error.error.words);
     }
   }
+
+  const failureAlert = failure !== undefined && (
+    <p role="alert" className="rounded-lg border-2 border-pen bg-pen-soft p-3">
+      {failure}
+    </p>
+  );
 
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
@@ -168,6 +202,7 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
           <p aria-live="polite" className="min-h-6">
             {message}
           </p>
+          {failureAlert}
           <button type="submit" disabled={busy} className={`mt-auto ${PRIMARY}`}>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
@@ -196,6 +231,7 @@ export default function SyncScreen({ backup, connect, timeZone, onClose }: SyncS
           <p aria-live="polite" className="min-h-6">
             {message}
           </p>
+          {failureAlert}
           {toConfirm.length > 0 && (
             <button
               type="button"

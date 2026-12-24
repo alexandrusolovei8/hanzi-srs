@@ -478,9 +478,11 @@ export default function ReviewScreen({
     // Hidden while the rating was prepared: no one can undo it, and the app may be ended soon.
     if (hiddenRef.current || document.visibilityState === 'hidden') saveNow();
     else startCountdown(undoWindowMs);
-    // The card must not stay on screen: the queue now sees it as rated.
-    setShown(undefined);
+    // The rated card stays on screen, inert while `saving`, until the next one is read: blanking
+    // it would flash "Loading cards…" between every two cards.
     const next = await refresh(NEXT_NOT_LOADED);
+    // Only a failed load removes it: the queue already sees it as rated.
+    if (!next && alive()) setShown(undefined);
     if (next) {
       setAnnouncement(
         next.current
@@ -689,16 +691,20 @@ export default function ReviewScreen({
       {!state && !loadError && <p role="status">Loading cards…</p>}
 
       {pending && pending.status !== 'failed' && (
-        // The notice itself is announced by the status region above; it never takes the focus.
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-neutral-100 px-3 py-1 dark:bg-neutral-800">
-          <p>Rated {GRADE_LABEL[pending.grade]}</p>
+        // A floating toast over the header: it comes and goes without moving the card. The notice
+        // itself is announced by the status region above; it never takes the focus.
+        <div
+          data-testid="undo-toast"
+          className="toast-in fixed top-[calc(env(safe-area-inset-top)+0.5rem)] left-1/2 z-10 flex min-h-12 -translate-x-1/2 items-center gap-2 rounded-full border border-grid-strong bg-paper-raised py-0.5 pr-1 pl-4 whitespace-nowrap shadow-lg"
+        >
+          <p className={undoable ? '' : 'pr-3'}>Rated {GRADE_LABEL[pending.grade]}</p>
           {undoable && (
             <button
               type="button"
               onClick={handleUndo}
               onFocus={pauseCountdown}
               onBlur={resumeCountdown}
-              className="min-h-11 min-w-16 touch-manipulation rounded-lg px-3 font-semibold text-red-700 dark:text-red-400"
+              className="min-h-11 min-w-16 touch-manipulation rounded-full px-3 font-semibold text-pen"
             >
               Undo
             </button>
@@ -708,7 +714,13 @@ export default function ReviewScreen({
 
       {state?.current && (
         <>
-          <StudyCard item={state.current} revealed={revealed} />
+          {/* Keyed per presentation: a card that comes straight back ("Again") starts with a blank
+              canvas and a closed stroke-order hint. */}
+          <StudyCard
+            key={`${state.current.card.id}:${String(state.current.card.reps)}`}
+            item={state.current}
+            revealed={revealed}
+          />
 
           <div className="mt-auto">
             {revealed ? (
@@ -726,7 +738,8 @@ export default function ReviewScreen({
                     onClick={() => {
                       handleRate(grade);
                     }}
-                    className={`${BIG_BUTTON} ${className}`}
+                    // While saving (a few ms) the buttons do not dim: it would flash on every card.
+                    className={`${BIG_BUTTON} ${className} ${saving ? 'disabled:opacity-100!' : ''}`}
                   >
                     {label}
                   </button>

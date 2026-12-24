@@ -52,6 +52,11 @@ export interface ImportScreenProps {
   readonly pinyin?: PinyinTool;
 }
 
+const DECKS_FAILED = 'Your decks could not be read from this device.';
+const READ_FAILED = 'The files could not be read. Try again.';
+const COMMIT_FAILED =
+  'Nothing was imported: the words could not be saved on this device. Try again.';
+
 function total(results: readonly DeckResult[], key: Exclude<keyof CommitSummary, 'deckId'>) {
   return results.reduce((sum, r) => sum + r.summary[key], 0);
 }
@@ -71,16 +76,26 @@ export default function ImportScreen({
   const [fileErrors, setFileErrors] = useState<readonly string[]>([]);
   const [commitError, setCommitError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [decksFailed, setDecksFailed] = useState(false);
+  /** Bumped by "Try again" to read the decks again. */
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void repos.decks.list().then((list) => {
-      if (active) setDecks(list);
-    });
+    repos.decks.list().then(
+      (list) => {
+        if (!active) return;
+        setDecks(list);
+        setDecksFailed(false);
+      },
+      () => {
+        if (active) setDecksFailed(true);
+      },
+    );
     return () => {
       active = false;
     };
-  }, [repos, state.step]);
+  }, [repos, state.step, attempt]);
 
   const preview = useMemo(
     () =>
@@ -120,6 +135,8 @@ export default function ImportScreen({
         failures: batch.value.failures,
         groups,
       });
+    } catch {
+      setFileErrors([READ_FAILED]);
     } finally {
       setBusy(false);
     }
@@ -156,6 +173,8 @@ export default function ImportScreen({
           `Nothing was imported (${result.error.kind}). Check the rows and try again.`,
         );
       }
+    } catch {
+      setCommitError(COMMIT_FAILED);
     } finally {
       setBusy(false);
     }
@@ -174,6 +193,24 @@ export default function ImportScreen({
       <p className="text-sm text-neutral-600 dark:text-neutral-300">
         Step {state.step === 'choose' ? 1 : 2} of 2
       </p>
+
+      {decksFailed && state.step === 'choose' && (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 rounded-lg border-2 border-pen p-3"
+        >
+          <p>{DECKS_FAILED}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setAttempt((n) => n + 1);
+            }}
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-semibold"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {state.step === 'choose' && (
         <ChooseFileStep

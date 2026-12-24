@@ -293,6 +293,27 @@ describe('DrawingCanvas', () => {
     expect(fireEvent.pointerDown(canvas(), touch(1, 5, 5))).toBe(false);
   });
 
+  it('re-reads the ink colour when the theme changes, and redraws the strokes in it', async () => {
+    const colors: unknown[] = [];
+    const ctx = HTMLCanvasElement.prototype.getContext.call(document.createElement('canvas'), '2d');
+    Object.defineProperty(ctx, 'strokeStyle', { set: (v) => colors.push(v), configurable: true });
+    render(<DrawingCanvas characters={1} locked={false} />);
+    drawStroke([
+      [10, 10],
+      [20, 20],
+    ]);
+    expect(colors.at(-1)).toBe('rgb(0, 0, 0)'); // jsdom's default text colour
+
+    // What the dark tokens do to `text-ink`, without the stylesheet.
+    canvas().style.color = 'rgb(230, 240, 230)';
+    await act(async () => {
+      document.documentElement.setAttribute('data-theme', 'dark');
+      await Promise.resolve();
+    });
+    expect(colors.at(-1)).toBe('rgb(230, 240, 230)');
+    document.documentElement.removeAttribute('data-theme');
+  });
+
   it('falls back to window resize events without ResizeObserver', () => {
     vi.stubGlobal('ResizeObserver', undefined);
     const { unmount } = render(<DrawingCanvas characters={1} locked={false} />);
