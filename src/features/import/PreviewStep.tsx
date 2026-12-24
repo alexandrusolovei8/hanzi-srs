@@ -19,11 +19,11 @@ import {
 
 /** Symbol + text + color: status is never conveyed by color alone. */
 const STATUS_STYLE: Readonly<Record<RowStatus, { symbol: string; className: string }>> = {
-  new: { symbol: '+', className: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100' },
-  restore: { symbol: '↺', className: 'bg-sky-100 text-sky-900 dark:bg-sky-900 dark:text-sky-100' },
-  duplicate: { symbol: '=', className: 'bg-neutral-200 text-neutral-800 dark:bg-neutral-700 dark:text-neutral-100' },
-  changed: { symbol: '≠', className: 'bg-violet-100 text-violet-900 dark:bg-violet-900 dark:text-violet-100' },
-  error: { symbol: '✕', className: 'bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100' },
+  new: { symbol: '+', className: 'bg-jade-soft text-ink' },
+  restore: { symbol: '↺', className: 'bg-indigo-soft text-ink' },
+  duplicate: { symbol: '=', className: 'border border-grid-strong text-ink-soft' },
+  changed: { symbol: '≠', className: 'bg-ochre-soft text-ink' },
+  error: { symbol: '✕', className: 'bg-pen-soft text-ink' },
 }; // prettier-ignore
 
 const SUMMARY_ORDER: readonly RowStatus[] = ['new', 'restore', 'changed', 'duplicate', 'error'];
@@ -42,7 +42,7 @@ function StatusBadge({ status }: { status: RowStatus }) {
 
 function WarningBadge() {
   return (
-    <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-sm font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+    <span className="inline-flex items-center gap-1 rounded bg-ochre-soft px-2 py-0.5 text-sm font-medium text-ink">
       <span aria-hidden="true">⚠</span>
       Warning
     </span>
@@ -69,11 +69,9 @@ function Row({ row, showFile, onUseSuggestion }: RowProps) {
   const meaning = row.candidate?.meaning ?? entry.meaning ?? '';
 
   return (
-    <tr className="border-t border-neutral-300 align-top dark:border-neutral-700">
+    <tr className="border-t border-grid align-top">
       {showFile && <td className="px-2 py-2 text-sm break-all">{entry.file}</td>}
-      <td className="px-2 py-2 text-sm text-neutral-600 tabular-nums dark:text-neutral-300">
-        {entry.line}
-      </td>
+      <td className="px-2 py-2 text-sm text-ink-soft tabular-nums">{entry.line}</td>
       <td className="px-2 py-2">
         <div className="flex flex-col items-start gap-1">
           <StatusBadge status={row.status} />
@@ -81,16 +79,14 @@ function Row({ row, showFile, onUseSuggestion }: RowProps) {
         </div>
       </td>
       <td lang="zh-CN" className="px-2 py-2 text-lg">
-        {entry.hanzi || <span className="text-sm text-neutral-500">(empty)</span>}
+        {entry.hanzi || <span className="text-sm text-ink-soft">(empty)</span>}
       </td>
       <td className="px-2 py-2">
         {pinyin}
-        {row.pinyinGenerated && (
-          <span className="block text-xs text-neutral-600 dark:text-neutral-300">generated</span>
-        )}
+        {row.pinyinGenerated && <span className="block text-xs text-ink-soft">generated</span>}
       </td>
       <td className="px-2 py-2 whitespace-pre-line">
-        {meaning || <span className="text-sm text-neutral-500">(empty)</span>}
+        {meaning || <span className="text-sm text-ink-soft">(empty)</span>}
       </td>
       <td className="px-2 py-2 text-sm">
         {notes.length > 0 && (
@@ -107,7 +103,7 @@ function Row({ row, showFile, onUseSuggestion }: RowProps) {
               onUseSuggestion(entryKey(entry), suggestion);
             }}
             aria-label={`Use suggestion ${suggestion} for ${entry.hanzi}`}
-            className="mt-2 min-h-11 rounded-lg border border-neutral-500 px-3 font-medium"
+            className="mt-2 min-h-11 rounded-lg border border-grid-strong px-3 font-medium"
           >
             Use suggestion
           </button>
@@ -185,7 +181,7 @@ export function PreviewStep({
       {failures.length > 0 && (
         <section
           aria-labelledby={`${id}-failures`}
-          className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
+          className="rounded-lg border-2 border-pen p-3 text-pen"
         >
           <h2 id={`${id}-failures`} className="font-semibold">
             ✕ Not imported: {failures.length} file{failures.length === 1 ? '' : 's'}
@@ -202,10 +198,7 @@ export function PreviewStep({
         </section>
       )}
 
-      <section
-        aria-labelledby={`${id}-summary`}
-        className="rounded-lg border border-neutral-300 p-3 dark:border-neutral-700"
-      >
+      <section aria-labelledby={`${id}-summary`} className="rounded-lg border border-grid p-3">
         <h2 id={`${id}-summary`} className="mb-2 font-semibold">
           Summary: {summary.total} rows
         </h2>
@@ -225,7 +218,7 @@ export function PreviewStep({
             <dd className="tabular-nums">{summary.withWarnings}</dd>
           </div>
         </dl>
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">
+        <p className="mt-2 text-sm text-ink-soft">
           Warnings never block a row and never change your data. Errors and duplicates are skipped.
         </p>
       </section>
@@ -247,7 +240,7 @@ export function PreviewStep({
       )}
 
       <div
-        className="max-h-[60dvh] overflow-auto rounded-lg border border-neutral-300 dark:border-neutral-700"
+        className="max-h-[60dvh] overflow-auto rounded-lg border border-grid"
         tabIndex={0}
         role="region"
         aria-label={`Rows in the ${showFile ? 'files' : 'file'} (scrollable)`}
@@ -256,7 +249,7 @@ export function PreviewStep({
           <caption className="sr-only">
             Preview of every row in the {showFile ? 'files' : 'file'}
           </caption>
-          <thead className="sticky top-0 bg-neutral-100 text-sm dark:bg-neutral-800">
+          <thead className="sticky top-0 bg-paper-raised text-sm">
             <tr>
               {showFile && (
                 <th scope="col" className="px-2 py-2">
@@ -297,10 +290,7 @@ export function PreviewStep({
       </div>
 
       {error !== undefined && (
-        <p
-          role="alert"
-          className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
-        >
+        <p role="alert" className="rounded-lg border-2 border-pen p-3 text-pen">
           ✕ {error}
         </p>
       )}
@@ -312,7 +302,7 @@ export function PreviewStep({
           onClick={() => {
             onConfirm(updateChanged);
           }}
-          className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+          className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-white disabled:opacity-50"
         >
           {busy ? 'Importing…' : `Import ${String(toWrite)} word${toWrite === 1 ? '' : 's'}`}
         </button>
@@ -320,7 +310,7 @@ export function PreviewStep({
           type="button"
           onClick={onBack}
           disabled={busy}
-          className="min-h-11 rounded-lg border border-neutral-500 px-4 font-medium"
+          className="min-h-11 rounded-lg border border-grid-strong px-4 font-medium"
         >
           Back
         </button>

@@ -183,3 +183,14 @@ describe('WordRepository.update / softDelete / listByDeck', () => {
     expect((await repos.words.listByDeck(deck.id)).map((w) => w.id)).toEqual([first.id, second.id]);
   });
 });
+
+describe('WordRepository.hasAny', () => {
+  it('is true while there is a word that is not deleted', async () => {
+    const { repos, input } = await withDeck();
+    expect(await repos.words.hasAny()).toBe(false);
+    const { word } = unwrap(await repos.words.add(input));
+    expect(await repos.words.hasAny()).toBe(true);
+    unwrap(await repos.words.softDelete(word.id));
+    expect(await repos.words.hasAny()).toBe(false);
+  });
+});

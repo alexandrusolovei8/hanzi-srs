@@ -57,10 +57,10 @@ async function rate(user: ReturnType<typeof userEvent.setup>, label: string) {
 }
 
 describe('App startup', () => {
-  it('shows the home screen with nothing due on an empty database', async () => {
+  it('welcomes the user on an empty database', async () => {
     const { persistStorage } = renderApp(setupRepos());
     expect(await home()).toBeInTheDocument();
-    expect(await screen.findByText('Nothing due right now')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Welcome/u })).toBeInTheDocument();
     expect(await screen.findByText('Last backup: never')).toBeInTheDocument();
     expect(persistStorage).toHaveBeenCalledOnce();
   });
@@ -344,7 +344,18 @@ describe('App navigation', () => {
   });
 
   it('opens review and returns home', async () => {
-    const { user } = renderApp(setupRepos());
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    // No new cards: there is a word, but nothing to review.
+    unwrap(
+      await ctx.repos.settings.save({
+        desiredRetention: 90,
+        newPerDay: 0,
+        maxReviewsPerDay: 200,
+        cutoffHour: 4,
+      }),
+    );
+    const { user } = renderApp(ctx);
     await user.click(await screen.findByRole('button', { name: 'Start review' }));
     expect(
       await screen.findByRole('heading', { name: 'Nothing to review right now' }),
@@ -668,5 +679,89 @@ describe('App — new version (service worker update)', () => {
       expect(reload).toHaveBeenCalledOnce();
     });
     expect(await screen.findByText('1 card due')).toBeInTheDocument(); // the rating was saved
+  });
+});
+
+describe('App — browser history', () => {
+  it('the back button returns from a screen to home instead of leaving the app', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('back from the licences returns to Settings, then home', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Open-source licences' }));
+    expect(await screen.findByRole('heading', { name: /licences/iu })).toBeInTheDocument();
+
+    act(() => {
+      window.history.back();
+    });
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    act(() => {
+      window.history.back();
+    });
+    expect(await home()).toBeInTheDocument();
+  });
+});
+
+describe('App — a screen that crashes', () => {
+  it('shows a way back home instead of a blank page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ctx = setupRepos();
+    // A broken read that the screen cannot render.
+    vi.spyOn(ctx.repos.practice, 'load').mockResolvedValue(
+      {} as Awaited<ReturnType<Repositories['practice']['load']>>,
+    );
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Free practice' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    await user.click(screen.getByRole('button', { name: 'Back to home' }));
+    expect(await home()).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+});
+
+describe('App — demo deck, words and statistics', () => {
+  it('goes from a fresh install to a first review in two taps', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: /^Load HSK1 Demo Deck/u }));
+    await user.click(await screen.findByRole('button', { name: 'Start review' }));
+    await rate(user, 'Good');
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  it('opens Statistics and Words & decks and returns home', async () => {
+    const ctx = setupRepos();
+    await importWords(ctx.repos, '你好');
+    const { user } = renderApp(ctx);
+    await user.click(await screen.findByRole('button', { name: 'Statistics' }));
+    expect(await screen.findByText('Current streak')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    await user.click(await screen.findByRole('button', { name: 'Words & decks' }));
+    expect(await screen.findByRole('button', { name: 'Edit 你好' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Home' }));
+    expect(await home()).toBeInTheDocument();
+  });
+
+  it('reaches Words & decks from Settings and goes back there', async () => {
+    const { user } = renderApp(setupRepos());
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: /^Load HSK1 Demo Deck/u }));
+    expect(await screen.findByText(/^Added 20 words/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Load HSK1 Demo Deck/u }));
+    expect(await screen.findByText('The demo deck is already on this device.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Manage words & decks' }));
+    expect(await screen.findByText('20 words')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '‹ Back' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
   });
 });

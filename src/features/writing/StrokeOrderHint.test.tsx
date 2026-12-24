@@ -47,6 +47,22 @@ describe('StrokeOrderHint', () => {
     expect(destroy).toHaveBeenCalledTimes(2);
   });
 
+  it('draws the animation again in the new colours when the theme changes', async () => {
+    const { loadData, animator, destroy, user } = setup({ 一: data(1) });
+    render(<StrokeOrderHint hanzi="一" loadData={loadData} animator={animator} />);
+    await user.click(screen.getByRole('button', { name: 'Show stroke order' }));
+    await waitFor(() => {
+      expect(animator).toHaveBeenCalledTimes(1);
+    });
+
+    document.documentElement.setAttribute('data-theme', 'dark');
+    await waitFor(() => {
+      expect(animator).toHaveBeenCalledTimes(2);
+    });
+    expect(destroy).toHaveBeenCalledTimes(1);
+    document.documentElement.removeAttribute('data-theme');
+  });
+
   it('says when a character has no stroke data, and shows it plainly', async () => {
     const { loadData, animator, user } = setup({ 一: data(1) });
     render(<StrokeOrderHint hanzi="一𠀀" loadData={loadData} animator={animator} />);

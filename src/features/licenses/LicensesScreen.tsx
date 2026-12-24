@@ -46,11 +46,11 @@ export default function LicensesScreen({ onBack, loadText = loadLicenses }: Lice
         onBack={onBack}
         backLabel="Settings"
       />
-      <p className="text-sm text-neutral-600 dark:text-neutral-300">
+      <p className="text-sm text-ink-soft">
         Hanzi SRS is open source (MIT licence) and includes code from the packages below. Their
         licences and notices are reproduced in full.
       </p>
-      <p className="text-sm text-neutral-600 dark:text-neutral-300">
+      <p className="text-sm text-ink-soft">
         Stroke-order data comes from{' '}
         <a
           href="https://github.com/chanind/hanzi-writer-data"
@@ -69,14 +69,14 @@ export default function LicensesScreen({ onBack, loadText = loadLicenses }: Lice
       </p>
 
       {failed ? (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 p-3">
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-pen p-3">
           <p>The licences could not be loaded. Try again.</p>
           <button
             type="button"
             onClick={() => {
               setAttempt((n) => n + 1);
             }}
-            className="min-h-11 touch-manipulation self-start rounded-lg border border-neutral-500 px-4 font-medium"
+            className="min-h-11 touch-manipulation self-start rounded-lg border border-grid-strong px-4 font-medium"
           >
             Try again
           </button>
@@ -87,7 +87,7 @@ export default function LicensesScreen({ onBack, loadText = loadLicenses }: Lice
         <pre
           tabIndex={0}
           aria-label="Licence texts"
-          className="overflow-x-hidden rounded-lg border border-neutral-300 p-3 font-mono text-xs break-words whitespace-pre-wrap dark:border-neutral-700"
+          className="overflow-x-hidden rounded-lg border border-grid p-3 font-mono text-xs break-words whitespace-pre-wrap"
         >
           {text}
         </pre>

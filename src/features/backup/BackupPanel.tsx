@@ -110,7 +110,7 @@ export function BackupPanel({
             onClick={() => {
               setAttempt((n) => n + 1);
             }}
-            className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-4 font-medium"
+            className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-4 font-medium"
           >
             Try again
           </button>
@@ -121,7 +121,7 @@ export function BackupPanel({
           Last backup:{' '}
           <strong>{status.kind === 'never' ? 'never' : formatDaysAgo(status.daysAgo)}</strong>
           {status.overdue && (
-            <span className="mt-1 block text-sm text-amber-800 dark:text-amber-300">
+            <span className="mt-1 block text-sm text-ochre">
               ⚠ Export a backup now: the iPhone can delete app data, and only a backup file brings
               it back.
             </span>
@@ -133,7 +133,7 @@ export function BackupPanel({
           type="button"
           disabled={busy}
           onClick={() => void run(() => deliver(pending, true))}
-          className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+          className="min-h-14 touch-manipulation rounded-xl bg-primary px-4 font-semibold text-white disabled:opacity-50"
         >
           Save backup file
         </button>
@@ -142,7 +142,7 @@ export function BackupPanel({
           type="button"
           disabled={busy}
           onClick={() => void run(async () => deliver(await backup.createFile(timeZone), false))}
-          className="min-h-14 touch-manipulation rounded-xl bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+          className="min-h-14 touch-manipulation rounded-xl bg-primary px-4 font-semibold text-white disabled:opacity-50"
         >
           {busy ? 'Exporting…' : 'Export backup'}
         </button>
@@ -155,7 +155,7 @@ export function BackupPanel({
           type="button"
           onClick={onRestore}
           aria-describedby="backup-restore-help"
-          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium"
+          className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-3 font-medium"
         >
           Restore backup…
         </button>
@@ -163,18 +163,18 @@ export function BackupPanel({
           type="button"
           onClick={onMerge}
           aria-describedby="backup-merge-help"
-          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 px-3 font-medium"
+          className="min-h-11 touch-manipulation rounded-lg border border-grid-strong px-3 font-medium"
         >
           Merge backup…
         </button>
-        <p id="backup-restore-help" className="text-sm text-neutral-600 dark:text-neutral-300">
+        <p id="backup-restore-help" className="text-sm text-ink-soft">
           Replaces all data on this device.
         </p>
-        <p id="backup-merge-help" className="text-sm text-neutral-600 dark:text-neutral-300">
+        <p id="backup-merge-help" className="text-sm text-ink-soft">
           Combines a backup with this device&apos;s data.
         </p>
       </div>
-      <p className="text-sm text-neutral-600 dark:text-neutral-300">
+      <p className="text-sm text-ink-soft">
         To sync two devices, merge in both directions: export on each one and merge it on the other.
       </p>
     </div>

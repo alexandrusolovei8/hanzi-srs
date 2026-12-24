@@ -32,7 +32,7 @@ export function SaveGate({ barrier, children }: Props) {
   return (
     <>
       {outcome === 'failed' && (
-        <p role="alert" className="mb-4 rounded-lg border-2 border-red-700 p-3">
+        <p role="alert" className="mb-4 rounded-lg border-2 border-pen p-3">
           {LAST_RATING_NOT_SAVED}
         </p>
       )}

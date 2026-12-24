@@ -751,3 +751,29 @@ describe('SettingsScreen — open-source licences', () => {
     expect(await newPerDay()).toHaveDisplayValue('5');
   });
 });
+
+describe('SettingsScreen — appearance', () => {
+  it('applies a theme at once, without touching the form', async () => {
+    const set = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <SettingsScreen
+        settings={setupRepos().repos.settings}
+        onClose={onClose}
+        onOpenLicenses={vi.fn()}
+        theme={{ read: () => 'system', set }}
+      />,
+    );
+    const user = userEvent.setup();
+    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked();
+
+    await user.click(screen.getByRole('radio', { name: 'Dark' }));
+
+    expect(set).toHaveBeenCalledWith('dark');
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+    // Not an unsaved change: Back leaves without asking.
+    await retention();
+    await user.click(screen.getByRole('button', { name: /Home/u }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});

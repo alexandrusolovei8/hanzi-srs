@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useThemeChange } from '../../ui/useThemeChange.ts';
 import {
   cellLayout,
   drawSegment,
@@ -108,6 +109,9 @@ export function DrawingCanvas({ characters, locked }: DrawingCanvasProps) {
       window.removeEventListener('resize', resize);
     };
   }, [resize]);
+
+  // The ink colour is copied into the surface: read it again when the theme changes.
+  useThemeChange(resize);
 
   // Undo / Clear / a finished stroke: redraw from the committed strokes, plus the stroke still in
   // progress (Undo or Clear can be tapped with another finger while drawing).

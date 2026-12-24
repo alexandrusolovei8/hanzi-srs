@@ -11,7 +11,7 @@ import type { TaskProps } from './task.ts';
 import { ZhText } from './ZhText.tsx';
 
 const SECONDARY =
-  'min-h-14 w-full touch-manipulation rounded-xl border-2 border-red-700 px-2 text-lg font-semibold text-red-700 dark:text-red-400';
+  'min-h-14 w-full touch-manipulation rounded-xl border-2 border-pen px-2 text-lg font-semibold text-pen';
 
 /** Where the exercise stands after "Check" or "Show answer". */
 type Outcome = DialogueVerdict | 'gave-up';
@@ -48,7 +48,7 @@ export function DialogueTask({ item, annotate, showPinyin, onDone }: TaskProps<D
                     <ZhText text={before} annotate={annotate} showPinyin={showPinyin} />
                     <span
                       aria-label="gap"
-                      className="mx-1 inline-block min-w-20 border-b-2 border-neutral-500"
+                      className="mx-1 inline-block min-w-20 border-b-2 border-grid-strong"
                     >
                       &nbsp;
                     </span>
@@ -89,14 +89,14 @@ export function DialogueTask({ item, annotate, showPinyin, onDone }: TaskProps<D
             setAnswer(event.target.value);
             if (outcome === 'missing-given' || outcome === 'empty') setOutcome(undefined);
           }}
-          className="min-h-12 rounded-lg border-2 border-neutral-400 px-3 text-xl dark:border-neutral-500 dark:bg-neutral-900"
+          className="min-h-12 rounded-lg border-2 border-grid-strong bg-paper-raised px-3 text-xl"
         />
       </form>
 
       <div role="status" aria-live="polite" className="flex flex-col gap-1">
         {outcome === 'empty' && <p>Type your answer first.</p>}
         {outcome === 'missing-given' && (
-          <p className="font-semibold text-red-700 dark:text-red-400">
+          <p className="font-semibold text-pen">
             Use <span lang="zh-CN">{item.given}</span> in your answer.
           </p>
         )}
@@ -110,7 +110,7 @@ export function DialogueTask({ item, annotate, showPinyin, onDone }: TaskProps<D
           </p>
         )}
         {(outcome === 'compare' || outcome === 'gave-up') && item.answers.length > 1 && (
-          <p className="text-neutral-600 dark:text-neutral-300">
+          <p className="text-ink-soft">
             Also accepted: <span lang="zh-CN">{item.answers.slice(1).join(' · ')}</span>
           </p>
         )}
@@ -124,7 +124,7 @@ export function DialogueTask({ item, annotate, showPinyin, onDone }: TaskProps<D
               onClick={() => {
                 onDone(1, 1);
               }}
-              className={`${BIG_BUTTON} bg-green-700`}
+              className={`${BIG_BUTTON} bg-good`}
             >
               Mine is right too
             </button>
@@ -144,13 +144,13 @@ export function DialogueTask({ item, annotate, showPinyin, onDone }: TaskProps<D
             onClick={() => {
               onDone(outcome === 'correct' ? 1 : 0, 1);
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Next
           </button>
         ) : (
           <>
-            <button type="button" onClick={check} className={`${BIG_BUTTON} bg-red-700`}>
+            <button type="button" onClick={check} className={`${BIG_BUTTON} bg-primary`}>
               Check
             </button>
             <button

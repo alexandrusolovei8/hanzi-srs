@@ -91,7 +91,9 @@ export function StudyCard({ item, revealed, strokeHint, speech }: Props) {
       <div className="flex flex-1 flex-col gap-3">
         <div className="flex flex-col items-center gap-1 text-center">
           {revealed ? (
-            <HanziCells hanzi={word.hanzi} tags={word.tags} small />
+            <div className="reveal-in">
+              <HanziCells hanzi={word.hanzi} tags={word.tags} small />
+            </div>
           ) : (
             <p className="text-sm font-semibold text-ink-soft">Write the word</p>
           )}
@@ -113,7 +115,7 @@ export function StudyCard({ item, revealed, strokeHint, speech }: Props) {
     <div className="flex flex-1 flex-col items-center justify-center gap-5 text-center">
       <HanziCells hanzi={word.hanzi} tags={word.tags} />
       {revealed && (
-        <div className="flex flex-col gap-2">
+        <div className="reveal-in flex flex-col gap-2">
           {word.pinyin && (
             <p lang="zh-Latn-pinyin" className="text-2xl font-semibold">
               {word.pinyin}

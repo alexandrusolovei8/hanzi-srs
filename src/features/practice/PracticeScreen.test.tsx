@@ -105,6 +105,7 @@ describe('PracticeScreen — recognition', () => {
     await answer(user, 'Good');
 
     expect(await screen.findByRole('heading', { name: 'Practice finished' })).toBeInTheDocument();
+    expect(screen.getByText('完成')).toHaveAttribute('aria-hidden', 'true');
     const summary = within(screen.getByLabelText('Practice summary'));
     expect(summary.getByText('Answers').nextElementSibling).toHaveTextContent('3');
     expect(summary.getByText('Again').nextElementSibling).toHaveTextContent('1');

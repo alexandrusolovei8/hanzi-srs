@@ -18,7 +18,7 @@ export function ZhText({ text, annotate, showPinyin }: Props) {
         ) : (
           <ruby key={i}>
             {part.text}
-            <rt>{part.pinyin}</rt>
+            <rt lang="zh-Latn-pinyin">{part.pinyin}</rt>
           </ruby>
         ),
       )}

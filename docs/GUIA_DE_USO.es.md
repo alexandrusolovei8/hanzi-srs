@@ -14,8 +14,12 @@ Usa la **repetición espaciada**: cada vez que ves una tarjeta indicas cuánto t
 recordarla, y la aplicación programa el siguiente repaso justo antes de que la olvides. Las palabras
 que dominas vuelven pocas veces; las que te cuestan vuelven pronto.
 
-Todo lo que añades se queda **en tu dispositivo**. No hay cuenta ni copia en la nube, así que la
-sección de [copias de seguridad](#copias-de-seguridad-léelo) es importante.
+Todo lo que añades se queda **en tu dispositivo**, salvo que configures la sincronización en la
+nube, así que la sección de [copias de seguridad](#copias-de-seguridad-léelo) es importante.
+
+**¿Solo quieres probarla?** En una instalación nueva, toca **Load HSK1 Demo Deck (20 words)**
+(cargar el mazo de ejemplo HSK1) en la pantalla principal; también está en **Import words** y en
+**Settings**.
 
 ## Instalarla en el iPhone
 
@@ -141,6 +145,10 @@ aprendizaje (rojo) y para repasar (verde) que quedan.
 **Good** debería ser tu respuesta más habitual. **Again** hace que la tarjeta vuelva pronto,
 normalmente en la misma sesión; los demás botones la alejan en el tiempo.
 
+Debajo de cada botón ves cuándo volvería la tarjeta (`10m`, `1d`, `4d`…). La barra de arriba
+indica cuánto llevas de la sesión. En un ordenador, `Espacio` o `Intro` muestran la respuesta,
+`1`–`4` responden y `Z` deshace.
+
 ### Deshacer
 
 Después de cada respuesta aparece una barra **Rated …** (has respondido …) con un botón **Undo**
@@ -189,6 +197,18 @@ nunca.
 4. Al final, **Practice finished** muestra cómo te ha ido. Toca **Practice … more** para otra
    tanda, **Change mode** (cambiar de modo) o **Done**.
 
+## Palabras y mazos
+
+**Words & decks** (palabras y mazos), en la pantalla principal, lista tus palabras. Elige un mazo o
+busca por hanzi, pinyin (no hacen falta los tonos) o significado. Puedes editar una palabra,
+borrarla o borrar un mazo entero (la aplicación pregunta antes).
+
+## Estadísticas
+
+**Statistics** (estadísticas) muestra tu racha actual y la mejor, la retención de los últimos 30
+días, un calendario de actividad de 12 semanas, las tarjetas que tocan en los próximos 7 días y las
+palabras que más te cuestan.
+
 ## Ajustes
 
 Toca **Settings** (ajustes) al final de la pantalla principal. Cambia un valor y toca **Save**
@@ -202,6 +222,8 @@ cambios?): **Discard** (descartar) o **Keep editing** (seguir editando).
 | **New cards per day**       | 20          | 0–200  | Cuántas tarjetas ves por primera vez cada día (lectura y escritura juntas, todos los mazos). 0 = ninguna nueva.                                                                    |
 | **Maximum reviews per day** | 200         | 0–9999 | Máximo de tarjetas de repaso al día, todos los mazos. Las que superan el límite esperan a los días siguientes. 0 = ningún repaso.                                                  |
 | **Day cutoff hour**         | 4           | 0–23   | La hora a la que empieza un nuevo día de estudio (así, estudiar a la 1 de la madrugada cuenta como el día anterior). Los contadores y límites de hoy se reinician a la nueva hora. |
+
+**Appearance** (apariencia: claro, oscuro o el del sistema) se aplica al momento.
 
 Los ajustes **se guardan solo en este dispositivo y no van en las copias de seguridad**. Si usas
 dos dispositivos, pon los mismos valores en los dos.
@@ -297,11 +319,12 @@ Las sugerencias de pinyin de la aplicación no conocen todos los tonos neutros; 
 escribiste.
 
 **¿Cómo corrijo el significado o el pinyin de una palabra?**
-Todavía no hay pantalla para editar. Corrígelo en tu CSV, vuelve a importarlo en el mismo mazo y
-marca **Update the changed words** en la vista previa.
+Abre **Words & decks**, busca la palabra y toca **Edit** (editar). Para cambiar muchas a la vez,
+corrige tu CSV, vuelve a importarlo en el mismo mazo y marca **Update the changed words** en la
+vista previa.
 
 **¿Cómo borro una palabra o un mazo?**
-Todavía no se puede desde la aplicación.
+En **Words & decks**. Elige un mazo para poder borrarlo entero.
 
 **¿Por qué "Writing" sale desactivado en la práctica libre?**
 Una palabra necesita significado, como mucho 4 caracteres, y haberla visto al menos una vez en el
@@ -322,5 +345,6 @@ Sí, en cualquier navegador moderno. Para mantener el ordenador y el móvil al d
 [Fusionar](#fusionar-una-copia-combinar-dos-dispositivos) en los dos sentidos.
 
 **¿Se envían mis datos a algún sitio?**
-No. La aplicación no tiene servidor; tus palabras se quedan en el almacenamiento del navegador de
-cada dispositivo y en los archivos de copia que tú decidas guardar.
+Solo si configuras la [sincronización en la nube](sync-setup.md), que envía tus datos a tu propio
+proyecto de Supabase. Si no, tus palabras se quedan en el almacenamiento del navegador de cada
+dispositivo y en las copias que decidas guardar.

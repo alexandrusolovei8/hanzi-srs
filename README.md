@@ -1,17 +1,14 @@
 # Hanzi SRS
 
 An offline-first web app (PWA) for learning Mandarin vocabulary — hanzi, pinyin and meaning — with
-FSRS spaced repetition and handwriting practice. It runs in the browser, installs on an iPhone Home
-Screen, keeps all data on the device and needs no account or server.
+FSRS-7 spaced repetition, handwriting and stroke order. It runs in the browser, installs on an
+iPhone Home Screen and keeps its data on the device. No account or server is needed; cloud sync
+between devices is optional.
 
 **Live app:** <https://alexandrusolovei8.github.io/hanzi-srs/> ·
 **User guide:** [English](docs/USER_GUIDE.md) · [Español](docs/GUIA_DE_USO.es.md)
 
-<!-- SCREENSHOT: home screen (topic selector, due counts, backup panel) -->
-<!-- SCREENSHOT: review card, answer shown, Again / Hard / Good / Easy -->
-<!-- SCREENSHOT: writing card with a drawing and the revealed hanzi -->
-<!-- SCREENSHOT: import preview with statuses and pinyin warnings -->
-<!-- GIF: a short review session on iPhone -->
+**Try it in one tap:** open the app and choose **Load HSK1 Demo Deck (20 words)**.
 
 ## What it is and who it is for
 
@@ -20,41 +17,52 @@ also a portfolio project: a small but complete product with a clean architecture
 suite and an AI-assisted workflow with Claude Code.
 
 It suits a learner who has their own word lists and wants to review them with a modern scheduler.
-It does not include a dictionary or ready-made decks.
+It has no dictionary; apart from the 20-word demo deck, you bring the words.
 
 ## Features
 
-Everything below is implemented, tested and deployed.
+### Study
 
-- **CSV import** — UTF-8 CSV with a header (`hanzi`, `pinyin`, `meaning`, `tags`; only `hanzi` is
-  required). Comma, semicolon or tab detected automatically; Excel's BOM accepted. A preview shows
-  every row as New / Restore / Duplicate / Changed / Error before anything is saved. Missing pinyin
-  is generated with pinyin-pro; written pinyin is checked against it and never overwritten silently.
-  Re-importing a file creates no duplicates. Format: [`docs/import-format.md`](docs/import-format.md).
-- **Review with FSRS** — `ts-fsrs` 6 (FSRS-7) schedules every card. Rate Again / Hard / Good / Easy;
-  every rating appends a review log. Study days start at a configurable local hour. Home shows
-  what is due and what was reviewed today.
+- **Review with FSRS** — `ts-fsrs` 6 (FSRS-7) schedules every card. Each of Again / Hard / Good /
+  Easy shows when the card would come back. A session progress bar, a 5-second **Undo**, and a
+  seal stamp when you finish. On a computer: `Space` or `Enter` to reveal, `1`–`4` to rate, `Z` to
+  undo.
 - **Two card kinds** — _recognition_ (see the hanzi, recall pinyin and meaning) and _writing_
-  (see pinyin and meaning, write the hanzi with a finger on a canvas). Writing cards exist for words of
-  up to 4 characters that have a meaning, and appear only after the word has been seen in
-  recognition.
-- **Writing with self-assessment** — an own canvas (Pointer Events, no library) with a tiánzìgé
-  guide, "Undo stroke" and "Clear". "Show answer" reveals the hanzi above your drawing; you rate
-  yourself. Drawings are never stored.
-- **Free practice** — random batches of 20 cards from the current topic, in recognition or writing
-  mode, outside the schedule: nothing is saved.
-- **Topics** — choose any decks (or all of them) on the home screen; review and practice follow it.
-- **Settings** — desired retention, new cards per day, maximum reviews per day and day cutoff hour,
-  stored on the device.
-- **Undo** — after each rating, a 5-second "Undo" window; the rating is saved when it closes.
-- **Backups** — export everything to one JSON file, with a "Last backup" reminder after 7 days.
-  **Restore** replaces all data on the device after an explicit confirmation.
-- **Merge** — combine a backup with the data on the device: the most recent change wins and every
-  review is kept. Merging in both directions brings two devices to the same data, without a server.
-  The preview lists what will change; the merge can be undone.
-- **Deck MCP server** (`mcp/`, for developers) — a local [MCP](https://modelcontextprotocol.io)
-  server for Claude Code that reads exported backups (`list_decks`, `due_summary`, `weak_words`) and
-  writes CSV files the app can import (`propose_words`). It never talks to the app directly: see
+  (see pinyin and meaning, write the hanzi with a finger on a canvas, then rate yourself).
+- **Stroke order** — animated per character with Hanzi Writer, with the stroke data self-hosted so
+  it works offline.
+- **Audio** — "Listen" reads the word with the device's Mandarin voice (Web Speech API).
+- **Free practice** — random batches outside the schedule; nothing is saved.
+- **Exam exercises** — matching, fill in the blank, word order and dialogue completion, from a
+  fixed bank written for a Mandarin course.
+
+### Your words
+
+- **HSK1 demo deck** — 20 words in one tap, from the home, import or settings screen.
+- **CSV import** — `hanzi`, `pinyin`, `meaning`, `tags` (only `hanzi` is required). A preview shows
+  every row as New / Restore / Duplicate / Changed / Error before anything is saved. Missing pinyin
+  is generated with pinyin-pro; written pinyin is checked and never overwritten silently.
+  Format: [`docs/import-format.md`](docs/import-format.md).
+- **Words & decks** — browse and search by deck (pinyin search ignores tone marks), edit or delete
+  words, delete decks.
+- **Topics** — review and practise all decks or any selection of them.
+
+### Progress and data
+
+- **Statistics** — current and best streak, retention over 30 days, a 12-week activity heatmap, a
+  7-day forecast and your weak words.
+- **Backups** — one JSON file, with a reminder after 7 days. **Restore** replaces the data;
+  **Merge** combines two devices without a server and can be undone.
+- **Cloud sync** (optional) — your own Supabase project, email and password, row level security.
+  It syncs on start, on return to the app and after a review.
+  Setup: [`docs/sync-setup.md`](docs/sync-setup.md).
+- **Settings** — desired retention, daily limits, day cutoff hour, and Light / Dark / System theme.
+
+### For developers
+
+- **Deck MCP server** (`mcp/`) — a local [MCP](https://modelcontextprotocol.io) server for Claude
+  Code that reads exported backups (`list_decks`, `due_summary`, `weak_words`) and writes CSV files
+  the app can import (`propose_words`). It never talks to the app directly: see
   [`docs/mcp.md`](docs/mcp.md) and its threat model in [`docs/mcp-security.md`](docs/mcp-security.md).
 
 ## Architecture
@@ -66,14 +74,16 @@ flowchart LR
     Domain["domain/<br/>pure TypeScript:<br/>FSRS port, queue, merge,<br/>settings, stats"]
     DB["db/<br/>Dexie repositories,<br/>schema migrations, backup"]
     Imp["importers/<br/>CSV parser, preview"]
-    Plat["platform/<br/>clock, UUID, share,<br/>storage.persist()"]
+    Plat["platform/<br/>clock, UUID, share, speech,<br/>theme, Supabase adapter"]
     IDB[("IndexedDB")]
-    SW["Service worker<br/>(app-shell precache)"]
+    SW["Service worker<br/>(app shell, stroke data)"]
   end
   subgraph Libs["Adapters to libraries"]
     FSRS["ts-fsrs"]
     PP["pinyin-pro"]
+    HW["hanzi-writer"]
   end
+  Cloud[("Supabase<br/>(optional sync)")]
   subgraph Node["Node (developer machine)"]
     MCP["mcp/<br/>deck MCP server"]
     Files[("data folder:<br/>backups/*.json<br/>outbox/*.csv")]
@@ -88,31 +98,33 @@ flowchart LR
   Imp --> Domain
   Domain -. "Scheduler port" .-> FSRS
   Imp -. "PinyinTool port" .-> PP
+  UI --> HW
+  Plat -. "SyncRemote port" .-> Cloud
   MCP -- "reuses pure code" --> Domain
   MCP --> Files
   UI -- "Export backup /<br/>Import CSV (by hand)" --- Files
 ```
 
-| Folder           | Responsibility                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/domain/`    | Pure TypeScript: entities, FSRS wrapper, due queue, writing-card rules, merge, settings validation, statistics. No React, no Dexie, no `Date.now()`.   |
-| `src/db/`        | The only module that touches IndexedDB: Dexie schema with append-only versions, repositories returning `Result`, backup export/validate/migrate/merge. |
-| `src/importers/` | Untrusted input: strict UTF-8 decoding, own RFC 4180 CSV parser, size/row limits, preview. Each importer implements one interface (only CSV today).    |
-| `src/platform/`  | The real clock, UUIDs, share sheet / download and `navigator.storage.persist()`, behind injectable functions.                                          |
-| `src/features/`  | One folder per screen (home, import, review, practice, writing, settings, backup). Screens receive repositories, clock and time zone as props.         |
-| `mcp/`           | Node-only MCP server. Reuses pure code from `src/` and is never part of the PWA bundle (enforced by ESLint).                                           |
+| Folder           | Responsibility                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/`    | Pure TypeScript: entities, FSRS wrapper, due queue, writing-card rules, merge, settings, statistics, exercise bank. No React, no Dexie, no `Date.now()`. |
+| `src/db/`        | The only module that touches IndexedDB: Dexie schema with append-only versions, repositories returning `Result`, backup export/validate/migrate/merge.   |
+| `src/importers/` | Untrusted input: strict UTF-8 decoding, own RFC 4180 CSV parser, size/row limits, preview. Each importer implements one interface (only CSV today).      |
+| `src/platform/`  | Clock, UUIDs, share sheet / download, persistent storage, speech, theme and the Supabase adapter, behind injectable functions.                           |
+| `src/features/`  | One folder per screen or shared piece (home, review, practice, exercises, words, stats, import, sync…). Screens receive repositories and clock as props. |
+| `mcp/`           | Node-only MCP server. Reuses pure code from `src/` and is never part of the PWA bundle (enforced by ESLint).                                             |
 
-There is no router and no global store: `App.tsx` switches screens with a state value, and each
-screen reloads from the repositories after writing. Heavy screens (import with pinyin-pro, review,
-practice, restore, merge, settings) are lazy-loaded chunks. Product spec: [`SPEC.md`](SPEC.md);
-milestones and decisions: [`ROADMAP.md`](ROADMAP.md).
+There is no router library and no global store: `App.tsx` switches screens with a state value kept
+in the browser history (so back and swipe-back work), an error boundary wraps each screen, and
+screens reload from the repositories after writing. Heavy screens are lazy-loaded chunks. Product
+spec: [`SPEC.md`](SPEC.md); milestones and decisions: [`ROADMAP.md`](ROADMAP.md).
 
 ## Design decisions and trade-offs
 
-**Offline-first, no backend.** All data lives in IndexedDB; GitHub Pages serves static files and a
+**Offline-first, no backend required.** All data lives in IndexedDB; GitHub Pages serves static files and a
 service worker precaches the app shell. _Gains:_ zero running cost, no accounts, privacy, and the app shell
 loads without a connection. _Costs:_ the browser owns the data — iOS can evict it, and an installed Home Screen app
-has storage separate from Safari — so backups are the user's responsibility. The app keeps the
+has storage separate from Safari — so backups are the user's responsibility. The app keeps
 a "Last backup" reminder on the home screen's **Backup** button (which opens export, restore
 and merge) and asks for persistent storage
 (best effort).
@@ -128,9 +140,9 @@ the other. The merge is a pure function: join by id with a total order (most rec
 decks remove-wins, review logs are a union), then normalization (cascade deletes, one active copy
 per duplicated word). Property tests with fast-check check that it is **idempotent, commutative and
 associative** — so the order of merges does not matter — and they found two real bugs during
-development. _Costs:_ it is manual (two exports, two merges), and the duplicate rule picks the most
-recently changed copy, not the most studied one; the preview warns and asks for an extra
-confirmation in that case (details and a counterexample in SPEC §5 "Merge").
+development. The optional cloud sync reuses the same merge: pull, merge, push with a
+compare-and-swap on a version number. _Costs:_ the duplicate rule picks the most recently changed
+copy, not the most studied one (details and a counterexample in SPEC §5 "Merge").
 
 **Ports and adapters.** The domain declares what it needs — a `Clock`, an `IdGenerator`, a
 `Scheduler`, a `PinyinTool` — and `platform/` or a thin adapter supplies the real one. _Gains:_
@@ -141,9 +153,9 @@ lazily, and the MCP server reuses the domain in Node. _Costs:_ more small interf
 **Results instead of exceptions** for parsers and repositories, so every user-facing error has a
 specific message ("The file is not UTF-8 text…") instead of a generic failure.
 
-**Self-assessed writing instead of stroke recognition.** Writing cards are rated by the learner, not
-checked against stroke data. _Gains:_ no extra data files or licence obligations, works for any
-character. _Costs:_ no automatic feedback on stroke order (planned, see Roadmap).
+**Self-assessed writing instead of stroke recognition.** Writing cards are rated by the learner;
+Hanzi Writer only shows the stroke order. _Gains:_ works for any character, and handwriting is
+never judged wrongly by a recogniser. _Costs:_ no automatic feedback on your strokes.
 
 ## Running it
 
@@ -168,7 +180,7 @@ npm run format:check   # Prettier
 npm run typecheck      # tsc -b
 ```
 
-The suite has over 900 tests, including property tests for the merge and a smoke test that starts
+The suite has over 1,200 tests, including property tests for the merge and a smoke test that starts
 the MCP server as a process and talks to it over stdio. CI (`.github/workflows/ci.yml`) runs
 `npm ci → lint → format:check → test:coverage → build` on every push and pull request, and deploys
 `dist/` to GitHub Pages from `main`. Actions are pinned to commit SHAs; dependencies to exact
@@ -176,33 +188,27 @@ versions.
 
 ## Known limitations
 
-- **iOS may delete local data.** iOS may evict the storage of web apps (for example when the device runs low on space). Only a backup file brings the data back — export regularly.
-- The Home Screen app and a Safari tab have **separate storage**: words imported in one do not
-  appear in the other.
-- **Settings and the selected topic are per device** and are not part of backups or merges.
+- **iOS may delete local data.** iOS may evict the storage of web apps (for example when the device
+  runs low on space). Export regularly, or set up sync.
+- The Home Screen app and a Safari tab have **separate storage**.
+- **Settings, theme and the selected topic are per device** and are not part of backups or merges.
 - If the system closes the app during the 5-second undo window, that last rating can be lost.
-- No screen to edit or delete words or decks yet; change a word by re-importing it ("Update the
-  changed words" in the import preview).
-- Meanings come only from your CSV (no dictionary yet). The pinyin check can warn about some
+- Meanings come from your CSV or your edits (no dictionary). The pinyin check can warn about some
   correct neutral tones (e.g. 朋友 `péngyou`).
+- Audio depends on the Mandarin voices installed on the device.
 - Writing is self-assessed; the app does not check strokes.
 - English interface only.
-- Several behaviours on a real iPhone (file picker, share sheet, Apple Pencil, storage-full
-  messages) are still on the manual checklist in [`ROADMAP.md`](ROADMAP.md); there are no
-  end-to-end browser tests yet.
+- Several behaviours on a real iPhone are still on the manual checklist in
+  [`ROADMAP.md`](ROADMAP.md); there are no end-to-end browser tests yet.
 
 ## Roadmap
 
 Planned, **not implemented**:
 
-- **CC-CEDICT dictionary** — fill in missing meanings, better neutral-tone reference, attribution
-  page (CC BY-SA data).
-- **Study streak** — consecutive study days on the home screen.
-- **Audio** — text-to-speech pronunciation.
-- **Automatic sync** between devices (today: manual export + merge).
+- **CC-CEDICT dictionary** — fill in missing meanings, attribution page (CC BY-SA data).
+- Writing cards checked stroke by stroke with Hanzi Writer.
+- End-to-end tests with Playwright (WebKit, iPhone viewport).
 - **Automatic PR review with Claude** — `anthropics/claude-code-action` in GitHub Actions.
-- Stroke-order practice and stroke-checked writing cards (Hanzi Writer), light/dark theme
-  switch, a word editing screen, end-to-end tests with Playwright (WebKit, iPhone viewport).
 
 ## How Claude Code was used
 
@@ -230,11 +236,6 @@ Claude Code, in sessions I directed; the repository keeps the setup that made th
 - **Code reviews** — `/code-review` on the larger branches (writing, merge, review screen). Each
   finding was treated as a hypothesis: reproduced with a failing test first, then fixed. Findings
   not fixed are listed as deferred in the roadmap.
-
-**What I reviewed myself.**
-<!-- TODO(author): replace this paragraph with an honest account of what you read and checked
-yourself (e.g. specs and decisions, which modules you read line by line, the manual tests you
-did on the iPhone) and what you accepted on the basis of tests and reviews alone. -->
 
 ## Licence
 

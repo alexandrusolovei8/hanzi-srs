@@ -36,9 +36,7 @@ export function ReorderTask({
           correct === true ? TILE_RIGHT : correct === false ? TILE_WRONG : TILE_IDLE
         }`}
       >
-        {chosen.length === 0 && (
-          <span className="text-neutral-500 dark:text-neutral-400">Tap the words below</span>
-        )}
+        {chosen.length === 0 && <span className="text-ink-soft">Tap the words below</span>}
         {chosen.map((tile, k) => (
           <button
             key={tile}
@@ -85,7 +83,7 @@ export function ReorderTask({
             </p>
           </>
         )}
-        {checked && <p className="text-neutral-600 dark:text-neutral-300">{item.meaning}</p>}
+        {checked && <p className="text-ink-soft">{item.meaning}</p>}
       </div>
       <div className="mt-auto">
         {checked ? (
@@ -94,7 +92,7 @@ export function ReorderTask({
             onClick={() => {
               onDone(correct ? 1 : 0, 1);
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Next
           </button>
@@ -105,7 +103,7 @@ export function ReorderTask({
             onClick={() => {
               setCorrect(checkReorder(item, answer));
             }}
-            className={`${BIG_BUTTON} bg-red-700`}
+            className={`${BIG_BUTTON} bg-primary`}
           >
             Check
           </button>

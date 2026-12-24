@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useThemeChange } from '../../ui/useThemeChange.ts';
 import { loadStrokeData, type StrokeData } from '../../platform/strokeData.ts';
 import { hanziWriterAnimator, type StrokeAnimator, type StrokeColors } from './strokeAnimator.ts';
 
@@ -87,6 +88,13 @@ function AnimatedCell({
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<CellState>('loading');
   const [strokes, setStrokes] = useState(0);
+  /** Bumped on a theme change: the animation copies its colours when it is created. */
+  const [theme, setTheme] = useState(0);
+  useThemeChange(
+    useCallback(() => {
+      setTheme((n) => n + 1);
+    }, []),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -118,7 +126,7 @@ function AnimatedCell({
       cancelled = true;
       destroy?.();
     };
-  }, [character, loadData, animator]);
+  }, [character, loadData, animator, theme]);
 
   const label =
     state === 'ready'

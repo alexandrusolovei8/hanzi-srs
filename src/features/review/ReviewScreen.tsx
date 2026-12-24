@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   answerElapsed,
   pauseAnswerTimer,
@@ -9,9 +9,11 @@ import {
 import type { Grade } from '../../domain/card.ts';
 import type { Clock } from '../../domain/clock.ts';
 import { createTsFsrsSchedulerFactory } from '../../domain/fsrs/tsFsrsScheduler.ts';
+import { formatInterval } from '../../domain/interval.ts';
 import type { PendingRating } from '../../domain/pending.ts';
 import {
   DEFAULT_SCHEDULER_SETTINGS,
+  previewIntervals,
   type Scheduler,
   type SchedulerFactory,
 } from '../../domain/scheduler.ts';
@@ -24,6 +26,7 @@ import type {
 } from '../../db/repositories/index.ts';
 import { BIG_BUTTON, GRADE_LABEL, GRADES } from '../../ui/grades.ts';
 import { reviewLimitMessage } from '../../ui/reviewLimit.ts';
+import { SealStamp } from '../../ui/SealStamp.tsx';
 import { ScreenHeader } from '../../ui/ScreenHeader.tsx';
 import { answerAnnouncement } from '../writing/announce.ts';
 import { StudyCard } from '../writing/StudyCard.tsx';
@@ -112,7 +115,9 @@ export default function ReviewScreen({
   const [state, setState] = useState<ReviewState>();
   const [scheduler, setScheduler] = useState<Scheduler>();
   const [schedulerFailed, setSchedulerFailed] = useState(false);
-  const [revealed, setRevealed] = useState(false);
+  /** When the answer was shown (undefined while hidden); the interval previews count from it. */
+  const [revealedAt, setRevealedAt] = useState<number>();
+  const revealed = revealedAt !== undefined;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   /** The queue could not be loaded; shown with a "Try again" button instead of a card. */
@@ -201,7 +206,7 @@ export default function ReviewScreen({
   const show = useCallback(
     (next: ReviewState) => {
       setShown(next);
-      setRevealed(false);
+      setRevealedAt(undefined);
       timerRef.current = startAnswerTimer(clock.now());
       if (document.visibilityState === 'hidden') {
         timerRef.current = pauseAnswerTimer(timerRef.current, clock.now());
@@ -478,9 +483,11 @@ export default function ReviewScreen({
     // Hidden while the rating was prepared: no one can undo it, and the app may be ended soon.
     if (hiddenRef.current || document.visibilityState === 'hidden') saveNow();
     else startCountdown(undoWindowMs);
-    // The card must not stay on screen: the queue now sees it as rated.
-    setShown(undefined);
+    // The rated card stays on screen, inert while `saving`, until the next one is read: blanking
+    // it would flash "Loading cards…" between every two cards.
     const next = await refresh(NEXT_NOT_LOADED);
+    // Only a failed load removes it: the queue already sees it as rated.
+    if (!next && alive()) setShown(undefined);
     if (next) {
       setAnnouncement(
         next.current
@@ -540,7 +547,7 @@ export default function ReviewScreen({
 
   function handleReveal({ current }: ReviewState) {
     if (!current || guarded) return;
-    setRevealed(true);
+    setRevealedAt(clock.now());
     setAnnouncement(answerAnnouncement(current));
   }
 
@@ -590,9 +597,61 @@ export default function ReviewScreen({
     });
   }
 
+  /** Desktop shortcuts: Space/Enter show the answer, 1–4 rate, Z undoes. */
+  function handleKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (event.key.toLowerCase() === 'z') {
+      handleUndo();
+      return;
+    }
+    if (!state?.current) return;
+    if (event.key === ' ' || event.key === 'Enter') {
+      // A focused button or link already acts on these keys by itself.
+      if (revealed || target?.closest('button, a, summary')) return;
+      event.preventDefault();
+      handleReveal(state);
+      return;
+    }
+    const chosen = GRADES[['1', '2', '3', '4'].indexOf(event.key)];
+    if (chosen && revealed) {
+      event.preventDefault();
+      handleRate(chosen.grade);
+    }
+  }
+
+  // One window listener for the screen's life, always calling the latest handler.
+  const keyRef = useRef(handleKey);
+  useEffect(() => {
+    keyRef.current = handleKey;
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      keyRef.current(event);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  /** What each rating would schedule, shown on its button. */
+  const card = state?.current?.card;
+  const intervals = useMemo(
+    () =>
+      scheduler && card && revealedAt !== undefined
+        ? previewIntervals(scheduler, card, revealedAt)
+        : {},
+    [scheduler, card, revealedAt],
+  );
+
   const titleId = `${id}-title`;
   const counts = state?.queue.counts;
   const undoable = pending?.status === 'waiting';
+  const done = state?.summary.reviews ?? 0;
+  const total = done + (state?.queue.cards.length ?? 0);
 
   return (
     <section aria-labelledby={titleId} className="flex flex-1 flex-col gap-4">
@@ -602,17 +661,31 @@ export default function ReviewScreen({
             className="flex gap-3 text-sm font-semibold tabular-nums"
             aria-label={`${String(counts.new)} new, ${String(counts.learning)} learning, ${String(counts.review)} to review`}
           >
-            <span className="text-sky-700 dark:text-sky-400">{counts.new}</span>
-            <span className="text-red-700 dark:text-red-400">{counts.learning}</span>
-            <span className="text-green-700 dark:text-green-400">{counts.review}</span>
+            <span className="text-indigo">{counts.new}</span>
+            <span className="text-pen">{counts.learning}</span>
+            <span className="text-jade">{counts.review}</span>
           </p>
         )}
       </ScreenHeader>
 
+      {total > 0 && (
+        <div
+          role="progressbar"
+          aria-label="Session progress"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={done}
+          className="-mt-4 h-1 overflow-hidden rounded-full bg-grid/40"
+        >
+          <div
+            className="h-full bg-pen transition-[width] duration-300"
+            style={{ width: `${String((done / total) * 100)}%` }}
+          />
+        </div>
+      )}
+
       {state && state.topic.length > 0 && (
-        <p className="-mt-2 truncate text-sm text-neutral-600 dark:text-neutral-400">
-          Topic: {topicLabel(state.topic)}
-        </p>
+        <p className="-mt-2 truncate text-sm text-ink-soft">Topic: {topicLabel(state.topic)}</p>
       )}
 
       <p role="status" aria-live="polite" className="sr-only">
@@ -620,19 +693,19 @@ export default function ReviewScreen({
       </p>
 
       {schedulerFailed && (
-        <p role="alert" className="rounded-lg border-2 border-red-700 p-3">
+        <p role="alert" className="rounded-lg border-2 border-pen p-3">
           The scheduler could not be loaded. Check your connection and reopen the app.
         </p>
       )}
       {error && (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-red-700 p-3">
+        <div role="alert" className="flex flex-col gap-2 rounded-lg border-2 border-pen p-3">
           <p>{error}</p>
           {pending?.status === 'failed' && !confirmDiscard && (
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={retrySave}
-                className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+                className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
               >
                 Try again
               </button>
@@ -642,7 +715,7 @@ export default function ReviewScreen({
                 onClick={() => {
                   setConfirmDiscard(true);
                 }}
-                className="min-h-11 touch-manipulation rounded-lg border border-red-700 font-medium text-red-700 dark:text-red-400"
+                className="min-h-11 touch-manipulation rounded-lg border border-pen font-medium text-pen"
               >
                 Discard rating
               </button>
@@ -660,14 +733,14 @@ export default function ReviewScreen({
                   onClick={() => {
                     setConfirmDiscard(false);
                   }}
-                  className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+                  className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
                 >
                   Keep rating
                 </button>
                 <button
                   type="button"
                   onClick={handleDiscard}
-                  className="min-h-11 touch-manipulation rounded-lg bg-red-700 font-medium text-white"
+                  className="min-h-11 touch-manipulation rounded-lg bg-primary font-medium text-white"
                 >
                   Discard
                 </button>
@@ -678,9 +751,9 @@ export default function ReviewScreen({
       )}
 
       {loadError && (
-        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-red-700 p-3">
+        <div role="alert" className="flex flex-col gap-3 rounded-lg border-2 border-pen p-3">
           <p>{loadError}</p>
-          <button type="button" onClick={retryLoad} className={`${BIG_BUTTON} bg-red-700`}>
+          <button type="button" onClick={retryLoad} className={`${BIG_BUTTON} bg-primary`}>
             Try again
           </button>
         </div>
@@ -689,16 +762,20 @@ export default function ReviewScreen({
       {!state && !loadError && <p role="status">Loading cards…</p>}
 
       {pending && pending.status !== 'failed' && (
-        // The notice itself is announced by the status region above; it never takes the focus.
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-neutral-100 px-3 py-1 dark:bg-neutral-800">
-          <p>Rated {GRADE_LABEL[pending.grade]}</p>
+        // A floating toast over the header: it comes and goes without moving the card. The notice
+        // itself is announced by the status region above; it never takes the focus.
+        <div
+          data-testid="undo-toast"
+          className="toast-in fixed top-[calc(env(safe-area-inset-top)+0.5rem)] left-1/2 z-10 flex min-h-12 -translate-x-1/2 items-center gap-2 rounded-full border border-grid-strong bg-paper-raised py-0.5 pr-1 pl-4 whitespace-nowrap shadow-lg"
+        >
+          <p className={undoable ? '' : 'pr-3'}>Rated {GRADE_LABEL[pending.grade]}</p>
           {undoable && (
             <button
               type="button"
               onClick={handleUndo}
               onFocus={pauseCountdown}
               onBlur={resumeCountdown}
-              className="min-h-11 min-w-16 touch-manipulation rounded-lg px-3 font-semibold text-red-700 dark:text-red-400"
+              className="min-h-11 min-w-16 touch-manipulation rounded-full px-3 font-semibold text-pen"
             >
               Undo
             </button>
@@ -708,7 +785,13 @@ export default function ReviewScreen({
 
       {state?.current && (
         <>
-          <StudyCard item={state.current} revealed={revealed} />
+          {/* Keyed per presentation: a card that comes straight back ("Again") starts with a blank
+              canvas and a closed stroke-order hint. */}
+          <StudyCard
+            key={`${state.current.card.id}:${String(state.current.card.reps)}`}
+            item={state.current}
+            revealed={revealed}
+          />
 
           <div className="mt-auto">
             {revealed ? (
@@ -717,20 +800,37 @@ export default function ReviewScreen({
                 aria-label="How well did you remember?"
                 className="grid grid-cols-4 gap-2"
               >
-                {GRADES.map(({ grade, label, className }) => (
-                  <button
-                    key={grade}
-                    type="button"
-                    disabled={saving || !scheduler}
-                    aria-disabled={guarded || undefined}
-                    onClick={() => {
-                      handleRate(grade);
-                    }}
-                    className={`${BIG_BUTTON} ${className}`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                {GRADES.map(({ grade, label, className }, i) => {
+                  const interval = intervals[grade];
+                  const nextId = `${id}-next-${String(grade)}`;
+                  return (
+                    <button
+                      key={grade}
+                      type="button"
+                      disabled={saving || !scheduler}
+                      aria-disabled={guarded || undefined}
+                      aria-keyshortcuts={String(i + 1)}
+                      // Name "Good", description "4d": the interval is read after the grade.
+                      aria-describedby={interval === undefined ? undefined : nextId}
+                      onClick={() => {
+                        handleRate(grade);
+                      }}
+                      // While saving (a few ms) the buttons do not dim: it would flash every card.
+                      className={`${BIG_BUTTON} flex flex-col items-center justify-center py-1 leading-tight ${className} ${saving ? 'disabled:opacity-100!' : ''}`}
+                    >
+                      {label}
+                      {interval !== undefined && (
+                        <span
+                          id={nextId}
+                          aria-hidden="true"
+                          className="text-sm font-medium tabular-nums"
+                        >
+                          {formatInterval(interval)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               <button
@@ -740,11 +840,14 @@ export default function ReviewScreen({
                 onClick={() => {
                   handleReveal(state);
                 }}
-                className={`${BIG_BUTTON} bg-neutral-800 dark:bg-neutral-200 dark:text-neutral-900`}
+                className={`${BIG_BUTTON} bg-ink text-paper!`}
               >
                 Show answer
               </button>
             )}
+            <p aria-hidden="true" className="shortcut-hint mt-2 text-center text-xs text-ink-soft">
+              Space to show the answer · 1–4 to rate · Z to undo
+            </p>
           </div>
         </>
       )}
@@ -793,13 +896,13 @@ function EmptyQueue({
           </p>
           {reviewed && <Summary summary={state.summary} />}
         </div>
-        <button type="button" onClick={onRefresh} className={`${BIG_BUTTON} bg-red-700`}>
+        <button type="button" onClick={onRefresh} className={`${BIG_BUTTON} bg-primary`}>
           Check again
         </button>
         <button
           type="button"
           onClick={onHome}
-          className="min-h-11 touch-manipulation rounded-lg border border-neutral-500 font-medium"
+          className="min-h-11 touch-manipulation rounded-lg border border-grid-strong font-medium"
         >
           Home
         </button>
@@ -811,11 +914,12 @@ function EmptyQueue({
     return (
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-1 flex-col justify-center gap-3 text-center">
+          <SealStamp />
           <h2 className="text-2xl font-bold">Session complete</h2>
           {limitNote}
           <Summary summary={state.summary} />
         </div>
-        <button type="button" onClick={onDone} className={`${BIG_BUTTON} bg-red-700`}>
+        <button type="button" onClick={onDone} className={`${BIG_BUTTON} bg-primary`}>
           Done
         </button>
       </div>
@@ -829,7 +933,7 @@ function EmptyQueue({
         <p>All cards are done for today. Come back tomorrow, or import more words.</p>
         {limitNote}
       </div>
-      <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-red-700`}>
+      <button type="button" onClick={onHome} className={`${BIG_BUTTON} bg-primary`}>
         Home
       </button>
     </div>
@@ -853,7 +957,7 @@ function Summary({ summary }: { readonly summary: SessionSummary }) {
       </div>
       {GRADES.map(({ grade, label }) => (
         <div key={grade} className="contents">
-          <dt className="pl-3 text-neutral-600 dark:text-neutral-400">{label}</dt>
+          <dt className="pl-3 text-ink-soft">{label}</dt>
           <dd className="text-right tabular-nums">{summary.byGrade[grade]}</dd>
         </div>
       ))}

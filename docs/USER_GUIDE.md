@@ -11,8 +11,11 @@ It uses **spaced repetition**: each time you see a card you say how well you rem
 app schedules the next review for just before you would forget it. Words you know well come back
 rarely; words you struggle with come back soon.
 
-Everything you add stays **on your device**. There is no account and no cloud copy, so the
+Everything you add stays **on your device** unless you set up cloud sync, so the
 [backup section](#backups-read-this) matters.
+
+**Just want to try it?** On a new install, tap **Load HSK1 Demo Deck (20 words)** on the home screen
+(also in **Import words** and **Settings**).
 
 ## Install it on your iPhone
 
@@ -123,6 +126,10 @@ and to review (green) cards left.
 
 **Good** should be your most common answer. **Again** brings the card back soon, usually within the same session; the other buttons push it further into the future.
 
+Under each button you see when the card would come back (`10m`, `1d`, `4d`…). The bar at the top
+shows how far you are through the session. On a computer, press `Space` or `Enter` to show the
+answer, `1`–`4` to rate and `Z` to undo.
+
 ### Undo
 
 After each rating a bar shows **Rated …** with an **Undo** button for **5 seconds**. Tap **Undo**
@@ -164,6 +171,18 @@ schedule**: nothing is saved.
 4. At the end, **Practice finished** shows how you did. Tap **Practice … more** for another batch,
    **Change mode**, or **Done**.
 
+## Words & decks
+
+**Words & decks** on the home screen lists your words. Pick a deck or search by hanzi, pinyin (tone
+marks are not needed) or meaning. You can edit a word, delete it, or delete a whole deck (the app
+asks first).
+
+## Statistics
+
+**Statistics** on the home screen shows your current and best streak, your retention over the last
+30 days, a 12-week activity calendar, how many cards are due over the next 7 days and the words you
+find hardest.
+
 ## Settings
 
 Tap **Settings** at the bottom of the home screen. Change a value and tap **Save**. **Reset to
@@ -176,6 +195,8 @@ unsaved changes, the app asks **Discard changes?** — **Discard** or **Keep edi
 | **New cards per day**       | 20      | 0–200  | How many cards you see for the first time each day (reading and writing cards together, all decks). 0 = no new cards.                           |
 | **Maximum reviews per day** | 200     | 0–9999 | Most review cards per day, all decks. Cards over the limit wait for the next days. 0 = no reviews.                                              |
 | **Day cutoff hour**         | 4       | 0–23   | The hour when a new study day starts (so studying at 1 a.m. still counts as the day before). Today's counts and limits restart at the new hour. |
+
+**Appearance** (Light, Dark or System) applies at once.
 
 Settings are **saved on this device only and are not in backups**. If you use two devices, set the
 same values on both.
@@ -260,11 +281,11 @@ The app's pinyin suggestions do not know every neutral tone; for example 朋友 
 warning. If your pinyin is right, ignore the warning — it is kept as you wrote it.
 
 **How do I fix a word's meaning or pinyin?**
-There is no edit screen yet. Correct it in your CSV, import it again into the same deck, and tick
-**Update the changed words** in the preview.
+Open **Words & decks**, find the word and tap **Edit**. To change many at once, correct your CSV,
+import it again into the same deck and tick **Update the changed words** in the preview.
 
 **How do I delete a word or a deck?**
-That is not possible in the app yet.
+In **Words & decks**. Choose a deck to delete the whole deck.
 
 **Why is "Writing" greyed out in free practice?**
 A word needs a meaning, at most 4 characters, and must have been seen at least once in review.
@@ -283,5 +304,6 @@ Yes, in any modern browser. To keep the computer and phone in step, use
 [Merge](#merge-a-backup-combine-two-devices) in both directions.
 
 **Is my data sent anywhere?**
-No. The app has no server; your words stay in the browser storage of each device and in the
-backup files you choose to save.
+Not unless you set up [cloud sync](sync-setup.md), which sends your data to your own Supabase
+project. Otherwise your words stay in the browser storage of each device and in the backup files you
+choose to save.

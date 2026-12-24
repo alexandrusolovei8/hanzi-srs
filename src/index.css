@@ -5,8 +5,9 @@
  * lines, blue-black ink for text, and the teacher's red pen for the main action and corrections.
  * Hanzi are set in a Kai (楷体) face where the device has one: the shapes closest to handwriting.
  *
- * The tokens below are the only place colours are defined. The neutral scale is re-tinted towards
- * the grid green, so every screen that uses neutral-* (borders, secondary text) follows the theme.
+ * The tokens below are the only place colours are defined; components use them, never Tailwind's
+ * own palette. The dark values appear twice (system preference and the Settings choice); keep the
+ * two blocks identical (scripts/design/indexCss.test.ts checks them and the contrast).
  */
 @theme {
   --font-sans:
@@ -25,8 +26,12 @@
   --color-pen: oklch(0.53 0.2 25);
   --color-pen-soft: oklch(0.93 0.04 25);
   --color-jade: oklch(0.5 0.11 160);
-  --color-ochre: oklch(0.58 0.12 70);
+  --color-ochre: oklch(0.52 0.11 70);
   --color-indigo: oklch(0.45 0.12 255);
+  /* Tints behind ink-coloured text: states of tiles and import rows. */
+  --color-jade-soft: oklch(0.93 0.04 160);
+  --color-ochre-soft: oklch(0.93 0.05 80);
+  --color-indigo-soft: oklch(0.93 0.03 255);
 
   /* Filled buttons (white text): the same in light and dark mode, contrast ≥ 4.5:1. The main action
      is red-700, the teacher's pen. */
@@ -34,24 +39,22 @@
   --color-hard: oklch(0.5 0.1 65);
   --color-good: oklch(0.47 0.1 160);
   --color-easy: oklch(0.46 0.12 255);
-
-  /* Neutral greys with a trace of the grid green. */
-  --color-neutral-50: oklch(0.985 0.006 160);
-  --color-neutral-100: oklch(0.96 0.01 160);
-  --color-neutral-200: oklch(0.92 0.014 160);
-  --color-neutral-300: oklch(0.86 0.02 160);
-  --color-neutral-400: oklch(0.72 0.022 165);
-  --color-neutral-500: oklch(0.58 0.022 170);
-  --color-neutral-600: oklch(0.46 0.022 190);
-  --color-neutral-700: oklch(0.38 0.02 210);
-  --color-neutral-800: oklch(0.29 0.02 230);
-  --color-neutral-900: oklch(0.23 0.025 245);
-  --color-neutral-950: oklch(0.17 0.02 245);
+  /* The main action: cinnabar, the teacher's pen. */
+  --color-primary: oklch(0.5 0.19 25);
 }
 
 @layer base {
+  /* The system's scheme, unless Settings picked one (data-theme, src/platform/theme.ts). */
   html {
     color-scheme: light dark;
+  }
+
+  html[data-theme='light'] {
+    color-scheme: light;
+  }
+
+  html[data-theme='dark'] {
+    color-scheme: dark;
   }
 
   body {
@@ -64,11 +67,18 @@
       env(safe-area-inset-left);
   }
 
-  /* Every hanzi on screen is marked lang="zh-Hans" (cards, exercises, import preview); pinyin is
-     zh-Latn-pinyin and keeps the Latin face. */
+  /* Every hanzi on screen is marked lang="zh-Hans" (cards) or lang="zh-CN" (exercises, import
+     preview). :lang() matches by prefix, so zh-CN is not covered by zh-Hans: both are listed.
+     Pinyin is zh-Latn-pinyin and keeps the Latin face, also inside a Chinese element (ruby). */
   :lang(zh-Hans),
-  :lang(zh-Hant) {
+  :lang(zh-Hant),
+  :lang(zh-CN),
+  :lang(zh-TW) {
     font-family: var(--font-hanzi);
+  }
+
+  :lang(zh-Latn) {
+    font-family: var(--font-sans);
   }
 
   /* Stroke-order animation colours: Hanzi Writer only reads hex/rgb, not oklch. */
@@ -82,9 +92,9 @@
     outline-offset: 2px;
   }
 
+  /* The same book at night: dark green-black paper, chalky ink, a brighter red pen. */
   @media (prefers-color-scheme: dark) {
-    :root {
-      /* The same book at night: dark green-black paper, chalky ink, a brighter red pen. */
+    :root:not([data-theme='light']) {
       --color-paper: oklch(0.2 0.018 170);
       --color-paper-raised: oklch(0.24 0.02 170);
       --color-ink: oklch(0.93 0.015 150);
@@ -97,9 +107,32 @@
       --color-jade: oklch(0.7 0.11 160);
       --color-ochre: oklch(0.75 0.12 75);
       --color-indigo: oklch(0.74 0.1 255);
+      --color-jade-soft: oklch(0.3 0.045 160);
+      --color-ochre-soft: oklch(0.31 0.05 75);
+      --color-indigo-soft: oklch(0.3 0.05 255);
       --hint-stroke: #ff7a6b;
       --hint-outline: #35503f;
     }
+  }
+
+  :root[data-theme='dark'] {
+    --color-paper: oklch(0.2 0.018 170);
+    --color-paper-raised: oklch(0.24 0.02 170);
+    --color-ink: oklch(0.93 0.015 150);
+    --color-ink-soft: oklch(0.76 0.02 160);
+    --color-ink-faint: oklch(0.5 0.02 170);
+    --color-grid: oklch(0.38 0.045 160);
+    --color-grid-strong: oklch(0.55 0.07 160);
+    --color-pen: oklch(0.68 0.17 25);
+    --color-pen-soft: oklch(0.3 0.06 25);
+    --color-jade: oklch(0.7 0.11 160);
+    --color-ochre: oklch(0.75 0.12 75);
+    --color-indigo: oklch(0.74 0.1 255);
+    --color-jade-soft: oklch(0.3 0.045 160);
+    --color-ochre-soft: oklch(0.31 0.05 75);
+    --color-indigo-soft: oklch(0.3 0.05 255);
+    --hint-stroke: #ff7a6b;
+    --hint-outline: #35503f;
   }
 }
 
@@ -117,9 +150,105 @@
     background-repeat: no-repeat;
   }
 
+  /* Keyboard help: only where there is a mouse, so most likely a keyboard. */
+  .shortcut-hint {
+    display: none;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .shortcut-hint {
+      display: block;
+    }
+  }
+
+  /* A day of the activity heatmap: blank paper, then four strengths of cinnabar ink. */
+  .heat {
+    background-color: var(--color-paper-raised);
+    box-shadow: inset 0 0 0 1px var(--color-grid);
+  }
+  .heat[data-level='1'] {
+    background-color: color-mix(in oklab, var(--color-pen) 28%, var(--color-paper-raised));
+    box-shadow: none;
+  }
+  .heat[data-level='2'] {
+    background-color: color-mix(in oklab, var(--color-pen) 52%, var(--color-paper-raised));
+    box-shadow: none;
+  }
+  .heat[data-level='3'] {
+    background-color: color-mix(in oklab, var(--color-pen) 76%, var(--color-paper-raised));
+    box-shadow: none;
+  }
+  .heat[data-level='4'] {
+    background-color: var(--color-pen);
+    box-shadow: none;
+  }
+
+  /* Mouse feedback only: on touch screens a hover state would stick after a tap. The wash takes
+     the button's own text colour, so it works on filled and outlined buttons in both themes. */
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled),
+    select,
+    summary,
+    input[type='file'],
+    label:has(input[type='radio']) {
+      cursor: pointer;
+    }
+    button:not(:disabled):not(.heat):hover {
+      box-shadow: inset 0 0 0 100vmax color-mix(in oklab, currentColor 9%, transparent);
+    }
+  }
+
+  /* The answer settles onto the paper; the undo toast rises into place. */
+  .reveal-in {
+    animation: reveal-in 180ms ease-out both;
+  }
+  .toast-in {
+    animation: toast-in 180ms ease-out both;
+  }
+
+  /* 印章: the teacher's seal, stamped when a session is finished. */
+  .seal {
+    display: grid;
+    place-items: center;
+    align-self: center;
+    width: 6rem;
+    height: 6rem;
+    border-radius: 0.75rem;
+    background-color: var(--color-primary);
+    color: white;
+    box-shadow:
+      inset 0 0 0 3px var(--color-primary),
+      inset 0 0 0 5px color-mix(in oklab, white 85%, transparent);
+    font-size: 2rem;
+    line-height: 1.15;
+    writing-mode: vertical-rl;
+    rotate: -7deg;
+    animation: stamp-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  }
+
   /* Ruled exercise-book rows: the home menu and other lists of actions. */
   .ruled > * + * {
     border-top: 1px solid var(--color-grid);
+  }
+}
+
+@keyframes reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@keyframes stamp-in {
+  from {
+    opacity: 0;
+    transform: scale(1.8);
   }
 }
 

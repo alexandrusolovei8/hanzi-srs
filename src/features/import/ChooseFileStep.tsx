@@ -85,7 +85,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
             const first = picked[0];
             if (first && newName === '') setNewName(deckNameForFile(first.name));
           }}
-          className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-neutral-200 file:px-4 file:font-medium dark:file:bg-neutral-700 dark:file:text-neutral-100"
+          className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-jade-soft file:px-4 file:font-medium file:text-ink"
         />
         {files.length > 1 && (
           <div aria-live="polite">
@@ -97,7 +97,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
             </ul>
           </div>
         )}
-        <p id={`${id}-hint`} className="text-sm text-neutral-600 dark:text-neutral-300">
+        <p id={`${id}-hint`} className="text-sm text-ink-soft">
           {FORMAT_HINT} You can pick several files at once.
         </p>
         <ul className="flex flex-wrap gap-x-4 text-sm">
@@ -157,7 +157,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">
+            <p className="mt-1 text-sm text-ink-soft">
               A deck with the same name as the file is reused, so importing a file again adds no
               duplicates.
             </p>
@@ -174,7 +174,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
               onChange={(e) => {
                 setChoice(e.currentTarget.value);
               }}
-              className="min-h-11 rounded-lg border border-neutral-400 bg-transparent px-3 text-base"
+              className="min-h-11 rounded-lg border border-grid-strong bg-transparent px-3 text-base"
             >
               {decks?.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -196,7 +196,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
                   onChange={(e) => {
                     setNewName(e.currentTarget.value);
                   }}
-                  className="min-h-11 rounded-lg border border-neutral-400 bg-transparent px-3 text-base"
+                  className="min-h-11 rounded-lg border border-grid-strong bg-transparent px-3 text-base"
                 />
               </>
             )}
@@ -205,10 +205,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
       </div>
 
       {errors.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-lg border-2 border-red-700 p-3 text-red-900 dark:text-red-200"
-        >
+        <div role="alert" className="rounded-lg border-2 border-pen p-3 text-pen">
           <p className="font-semibold">✕ Nothing was imported</p>
           <ul className="mt-1 list-disc pl-5">
             {errors.map((message, i) => (
@@ -221,7 +218,7 @@ export function ChooseFileStep({ decks, errors, busy, onSubmit }: Props) {
       <button
         type="submit"
         disabled={!canSubmit}
-        className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+        className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-white disabled:opacity-50"
       >
         {busy ? 'Reading…' : 'Preview'}
       </button>
